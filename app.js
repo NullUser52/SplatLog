@@ -44,7 +44,8 @@ drop.addEventListener("drop",e=>loadFile(e.dataTransfer.files[0]));
 // files the user picks in the picker.
 function driveConfig(){
   const local=store.get("driveConfig",{});
-  return{clientId:local.clientId||D.drive.clientId||"",apiKey:local.apiKey||D.drive.apiKey||""};
+  const embedded=D.drive||{};
+  return{clientId:local.clientId||embedded.clientId||"",apiKey:local.apiKey||embedded.apiKey||""};
 }
 (function initDriveSettings(){
   const c=driveConfig();$("driveClientId").value=c.clientId;$("driveApiKey").value=c.apiKey;
