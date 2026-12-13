@@ -38,6 +38,74 @@ for(const ev of["dragover","dragenter"])drop.addEventListener(ev,e=>{e.preventDe
 for(const ev of["dragleave","drop"])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove("over")});
 drop.addEventListener("drop",e=>loadFile(e.dataTransfer.files[0]));
 
+// ---- Google Drive picker ----
+// The selected file is downloaded straight from Google to this browser (blob URL);
+// it is never sent to this site's host. Scope is drive.file: access is limited to
+// files the user picks in the picker.
+function driveConfig(){
+  const local=store.get("driveConfig",{});
+  return{clientId:local.clientId||D.drive.clientId||"",apiKey:local.apiKey||D.drive.apiKey||""};
+}
+(function initDriveSettings(){
+  const c=driveConfig();$("driveClientId").value=c.clientId;$("driveApiKey").value=c.apiKey;
+})();
+$("driveConfigSave").addEventListener("click",()=>{
+  store.set("driveConfig",{clientId:$("driveClientId").value.trim(),apiKey:$("driveApiKey").value.trim()});
+  $("status").textContent="Drive連携の設定をこのブラウザに保存しました。";
+});
+function loadScript(src){return new Promise((res,rej)=>{
+  if(document.querySelector(`script[src="${src}"]`))return res();
+  const s=document.createElement("script");s.src=src;s.onload=res;
+  s.onerror=()=>rej(new Error("読み込み失敗: "+src));document.head.appendChild(s);})}
+let driveToken=null;
+$("driveBtn").addEventListener("click",async()=>{
+  const cfg=driveConfig();
+  if(!cfg.clientId||!cfg.apiKey){
+    $("driveSettings").open=true;
+    $("status").textContent="Drive連携は未設定です。下の設定欄にOAuthクライアントIDとAPIキーを入れてください（管理者がサイトに埋め込むと全員が使えます）。";
+    return;
+  }
+  try{
+    $("status").textContent="Google Driveの選択画面を準備しています…";
+    await loadScript("https://accounts.google.com/gsi/client");
+    await loadScript("https://apis.google.com/js/api.js");
+    await new Promise(res=>gapi.load("picker",res));
+    const openPicker=()=>{
+      const view=new google.picker.DocsView(google.picker.ViewId.DOCS)
+        .setMimeTypes("video/mp4,video/webm,video/quicktime")
+        .setIncludeFolders(true).setSelectFolderEnabled(false);
+      const picker=new google.picker.PickerBuilder()
+        .setDeveloperKey(cfg.apiKey)
+        .setOAuthToken(driveToken)
+        .addView(view)
+        .setTitle("解析する動画を選んでください")
+        .setCallback(async data=>{
+          if(data.action!==google.picker.Action.PICKED)return;
+          const doc=data.docs[0];
+          $("status").textContent=`Driveから読み込んでいます: ${doc.name}`;
+          try{
+            const r=await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(doc.id)}?alt=media`,
+              {headers:{Authorization:"Bearer "+driveToken}});
+            if(!r.ok)throw new Error("Drive取得エラー "+r.status);
+            const blob=await r.blob();
+            video.src=URL.createObjectURL(blob);
+            $("status").textContent=`読み込みました: ${doc.name}（動画はこのブラウザ内でのみ使われます）`;
+          }catch(err){$("status").textContent="Driveからの読み込みに失敗しました。大きい動画の場合は端末に保存してから読み込んでください。"}
+        }).build();
+      picker.setVisible(true);
+    };
+    if(driveToken){openPicker();return}
+    const client=google.accounts.oauth2.initTokenClient({
+      client_id:cfg.clientId,
+      scope:"https://www.googleapis.com/auth/drive.file",
+      callback:resp=>{
+        if(resp.error){$("status").textContent="Googleの許可が完了しませんでした。";return}
+        driveToken=resp.access_token;openPicker();
+      }});
+    client.requestAccessToken();
+  }catch(err){$("status").textContent="Drive選択画面を開けませんでした。通信環境と設定値を確認してください。"}
+});
+
 // ---- analysis ----
 // HUD coordinates are 1280x720 based, from prior validation:
 // ally icon centers x=372/437/502/567, enemy x=712/777/842/907, y=24..58.
