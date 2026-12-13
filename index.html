@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Splat Log — スプラトゥーン3映像解析（非公式）</title>
+<meta name="description" content="動画を送信せず、ブラウザ内でスプラトゥーン3の試合映像を解析する非公式ツール。">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>Splat Log</h1>
+    <p>試合映像をブラウザ内で解析し、デス・人数状況・スペシャル・戦況を振り返る試作ツールです。</p>
+  </div>
+  <div class="badges"><span>動画は送信されません</span><span>自動検出は試作・要確認</span><span>非公式ツール</span></div>
+</header>
+
+<nav id="tabs" aria-label="タブ">
+  <button data-tab="analyze" class="active">解析</button>
+  <button data-tab="summary">サマリー</button>
+  <button data-tab="timeline">タイムライン</button>
+  <button data-tab="matches">試合一覧 <span id="matchCount"></span></button>
+  <button data-tab="input">入力</button>
+  <button data-tab="master">マスタ・知識</button>
+</nav>
+
+<main>
+<section id="tab-analyze" class="tab active">
+  <div class="grid2">
+    <div class="card">
+      <h2>動画</h2>
+      <div id="drop">動画をドラッグ＆ドロップ<br><small>MP4 / WebM、自分視点・16:9・720p以上推奨。動画はこの端末の外へ出ません。</small></div>
+      <input type="file" id="file" accept="video/mp4,video/webm,video/*">
+      <video id="video" controls playsinline></video>
+      <div class="row">
+        <label>入力モード
+          <select id="mode">
+            <option value="normal">通常プレイ映像</option>
+            <option value="memory-player">メモリー再生・プレイヤー視点</option>
+            <option value="memory-overhead">メモリー再生・俯瞰視点（静的版では人数推定のみ）</option>
+          </select>
+        </label>
+        <label>検出間隔
+          <select id="interval"><option value="0.5">0.5秒</option><option value="1" selected>1秒</option><option value="2">2秒</option></select>
+        </label>
+      </div>
+      <div class="row">
+        <button id="analyzeBtn" class="primary">自動解析を開始</button>
+        <button id="sampleBtn">サンプル試合を読み込む</button>
+        <button id="clearBtn">編集内容をクリア</button>
+      </div>
+      <progress id="progress" value="0" max="1" hidden></progress>
+      <p id="status" role="status"></p>
+      <details>
+        <summary>検出方法と未検証範囲</summary>
+        <p>上部アイコンの色の強さから味方・敵スロットごとの生存を推定し、遷移をデス／復帰候補にします。右上の黄色いゲージの急落からスペシャル使用候補を出します。いずれも推定で、確度と根拠を付けます。静的版では開始・リザルト画面の文字認識、キル通知の自動検出、俯瞰の塗り前線、ヤグラ／アサリの数字読み取りは未実装です（手入力で補えます）。実動画での通し精度は未検証です。</p>
+      </details>
+    </div>
+
+    <div class="card">
+      <h2>試合情報（任意）</h2>
+      <div class="form">
+        <label>勝敗 <select id="result"><option value="">不明</option><option>勝ち</option><option>負け</option></select></label>
+        <label>ルール <select id="rule"></select></label>
+        <label>ステージ <select id="stage"></select></label>
+        <label>自分のブキ <input id="weapon" list="weaponList" placeholder="ブキ名で検索"><datalist id="weaponList"></datalist></label>
+        <label>カウントリード（味方−敵、任意） <input id="countLead" type="number" step="1" placeholder="例: 12"></label>
+        <label>メモ <textarea id="memo" rows="3"></textarea></label>
+      </div>
+      <p id="weaponInfo" class="muted"></p>
+      <button id="saveBtn" class="primary">この試合を保存</button>
+      <p class="muted">保存先はこのブラウザ内（localStorage）です。動画は保存されません。端末を変える場合は試合一覧からJSONを書き出してください。</p>
+    </div>
+  </div>
+</section>
+
+<section id="tab-summary" class="tab">
+  <div class="card">
+    <h2>サマリー</h2>
+    <div id="summaryBody"><p class="muted">まだ解析結果がありません。解析タブで動画を解析するか、サンプルを読み込んでください。</p></div>
+  </div>
+</section>
+
+<section id="tab-timeline" class="tab">
+  <div class="card">
+    <h2>タイムライン <span id="eventCount" class="muted"></span></h2>
+    <div class="row" id="addEventBtns"></div>
+    <p class="muted">時刻を押すと動画がその場面へ移動します。誤検出は削除でき、指標は再計算されます。</p>
+    <div id="events"></div>
+  </div>
+</section>
+
+<section id="tab-matches" class="tab">
+  <div class="card">
+    <h2>保存済み試合と傾向</h2>
+    <div class="row">
+      <button id="exportBtn">JSONエクスポート</button>
+      <label class="filebtn">JSONインポート<input type="file" id="importFile" accept="application/json" hidden></label>
+      <button id="copyAiBtn">AI相談セットをコピー</button>
+    </div>
+    <div id="trend"></div>
+    <div id="matchList"></div>
+  </div>
+</section>
+
+<section id="tab-input" class="tab">
+  <div class="card">
+    <h2>場面ラベル</h2>
+    <div class="form">
+      <label>時刻（秒） <input id="labelTime" type="number" min="0" step="0.5" value="0"></label>
+      <label>種類 <select id="labelKind"><option>良い動き</option><option>悪い動き</option><option>こうしたらよかった</option><option>戦況が良くなった転換点</option><option>戦況が悪くなった転換点</option></select></label>
+      <label>理由 <select id="labelReason"><option>人数差の判断</option><option>位置取り</option><option>スペシャルの使い方</option><option>味方との連携</option><option>敵の位置把握</option><option>AIM・対面</option><option>その他</option></select></label>
+      <label>メモ <input id="labelMemo"></label>
+    </div>
+    <button id="addLabelBtn" class="primary">ラベルを保存</button>
+    <div id="labelList"></div>
+  </div>
+  <div class="card">
+    <h2>役割タグ（全173件）</h2>
+    <p class="muted">初期値はプロジェクト作成者の入力です。変更はこのブラウザに保存されます。</p>
+    <input id="roleSearch" placeholder="ブキ名で検索">
+    <div id="roleList"></div>
+  </div>
+</section>
+
+<section id="tab-master" class="tab">
+  <div class="card">
+    <h2>知識ベース</h2>
+    <div class="form">
+      <label>条件 <input id="ruleCond" placeholder="例: 人数不利のとき"></label>
+      <label>推奨行動 <input id="ruleAction" placeholder="例: 味方の復帰を待つ"></label>
+    </div>
+    <button id="addRuleBtn" class="primary">ルールを登録</button>
+    <div id="ruleList"></div>
+  </div>
+  <div class="card">
+    <h2>ステージ別注意点</h2>
+    <div class="form">
+      <label>ステージ <select id="noteStage"></select></label>
+      <label>注意点 <input id="noteText"></label>
+    </div>
+    <button id="addNoteBtn" class="primary">注意点を登録</button>
+    <div id="noteList"></div>
+  </div>
+  <div class="card">
+    <h2>マスタ</h2>
+    <p id="masterInfo"></p>
+    <input id="masterSearch" placeholder="ブキ／ステージを検索">
+    <div id="masterList"></div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>Splat Logは非公式ツールであり、任天堂とは関係ありません。自動検出は推定です。確定値として扱う前に、タイムラインで場面を確認してください。</p>
+  <p>保存されるのは試合メタデータ・イベント・入力内容のみで、このブラウザ内（localStorage）に保存されます。動画は送信・保存されません。</p>
+</footer>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
