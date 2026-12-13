@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Splat Log — スプラトゥーン3映像解析（非公式）</title>
 <meta name="description" content="動画を送信せず、ブラウザ内でスプラトゥーン3の試合映像を解析する非公式ツール。">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header>
@@ -23,6 +23,7 @@
   <button data-tab="matches">試合一覧 <span id="matchCount"></span></button>
   <button data-tab="input">入力</button>
   <button data-tab="master">マスタ・知識</button>
+  <button data-tab="feedback">フィードバック</button>
 </nav>
 
 <main>
@@ -150,13 +151,55 @@
     <div id="masterList"></div>
   </div>
 </section>
+
+<section id="tab-feedback" class="tab">
+  <div class="card">
+    <h2>テスト利用フィードバック</h2>
+    <p class="muted">解析結果が合っていたかを教えてください。動画や個人情報は送信されません。送信先のGitHub Issueは公開されるので、プレイヤー名などは書かないでください。</p>
+    <h3>機能ごとの判定</h3>
+    <div id="fbFeatures" class="form"></div>
+    <h3>実際の数値（分かる範囲で）</h3>
+    <div class="form">
+      <label>自分のデス数（リザルト） <input id="fbActualDeaths" type="number" min="0"></label>
+      <label>味方デスの合計（リザルト） <input id="fbActualAllyDeaths" type="number" min="0"></label>
+      <label>敵デスの合計（リザルト） <input id="fbActualEnemyDeaths" type="number" min="0"></label>
+      <label>スペシャル使用回数（リザルト） <input id="fbActualSpecials" type="number" min="0"></label>
+    </div>
+    <p id="fbCompare" class="muted"></p>
+    <h3>見逃し（検出されなかった場面）</h3>
+    <div class="row">
+      <label>時刻（秒） <input id="fbMissTime" type="number" min="0" step="0.5" value="0"></label>
+      <label>種類 <select id="fbMissType"></select></label>
+      <button id="fbAddMiss">見逃しを追加</button>
+    </div>
+    <div id="fbMissList"></div>
+    <h3>操作・表示で迷った点</h3>
+    <div class="form">
+      <label>迷った点・分かりにくかった点 <textarea id="fbConfusing" rows="3" placeholder="例: 解析の開始ボタンが見つけにくかった"></textarea></label>
+      <label>その他気づいたこと <textarea id="fbFree" rows="3"></textarea></label>
+      <label>動画の条件 <input id="fbVideoCond" placeholder="例: 1080p60 / 自分視点 / オーバーレイなし"></label>
+    </div>
+    <h3>送信</h3>
+    <p class="muted">タイムラインで各イベントに付けた「正しい／誤検出」判定も一緒に送られます。</p>
+    <div class="row">
+      <button id="fbIssueBtn" class="primary">GitHub Issueで送る</button>
+      <button id="fbCopyBtn">内容をコピー</button>
+      <button id="fbJsonBtn">JSONで書き出す</button>
+    </div>
+    <p id="fbStatus" role="status"></p>
+    <details>
+      <summary>送信内容のプレビュー</summary>
+      <pre id="fbPreview" style="white-space:pre-wrap"></pre>
+    </details>
+  </div>
+</section>
 </main>
 
 <footer>
   <p>Splat Logは非公式ツールであり、任天堂とは関係ありません。自動検出は推定です。確定値として扱う前に、タイムラインで場面を確認してください。</p>
   <p>保存されるのは試合メタデータ・イベント・入力内容のみで、このブラウザ内（localStorage）に保存されます。動画は送信・保存されません。</p>
 </footer>
-<script src="data.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="data.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

@@ -183,10 +183,19 @@ function renderEvents(){
   $("events").innerHTML=events.length?events.map((e,i)=>`
     <div class="event"><span><button data-seek="${e.t}">${fmt(e.t)}</button> <b>${esc(e.type)}</b>
     <span class="conf">確度: ${esc(e.conf||"—")}</span> <span class="muted">${esc(e.basis||"")}</span></span>
-    <button data-del="${i}">削除</button></div>`).join("")
+    <span>
+      <button data-verdict="${i}|正しい" class="${e.verdict==="正しい"?"active":""}">正しい</button>
+      <button data-verdict="${i}|誤検出" class="${e.verdict==="誤検出"?"active":""}">誤検出</button>
+      <button data-verdict="${i}|判断できない" class="${e.verdict==="判断できない"?"active":""}">判断できない</button>
+      <button data-del="${i}">削除</button>
+    </span></div>`).join("")
     :'<p class="muted">イベントはまだありません。解析するか、手動で追加できます。</p>';
   $("events").querySelectorAll("[data-seek]").forEach(b=>b.addEventListener("click",()=>{video.currentTime=parseFloat(b.dataset.seek);video.play().catch(()=>{})}));
   $("events").querySelectorAll("[data-del]").forEach(b=>b.addEventListener("click",()=>{events.splice(+b.dataset.del,1);renderAll()}));
+  $("events").querySelectorAll("[data-verdict]").forEach(b=>b.addEventListener("click",()=>{
+    const[i,v]=b.dataset.verdict.split("|");
+    events[+i].verdict=events[+i].verdict===v?"":v;renderAll();
+  }));
 }
 
 // ---- matches ----
@@ -296,5 +305,101 @@ function renderMaster(){
 }
 $("masterSearch").addEventListener("input",renderMaster);
 
-function renderAll(){renderSummary();renderEvents();renderMatches();renderLabels();renderRoles();renderKnowledge();renderMaster()}
+// ---- feedback ----
+const FB_FEATURES=["デス推定（味方・敵）","スペシャル使用候補","戦況推定","タイムライン表示","サマリーの分かりやすさ","操作全般"];
+const FB_VERDICTS=["未回答","正しい","だいたい正しい","誤検出が多い","見逃しが多い","判断できない"];
+let fbMisses=store.get("fbMisses",[]);
+(function initFeedback(){
+  $("fbFeatures").innerHTML=FB_FEATURES.map((f,i)=>`
+    <label>${esc(f)} <select id="fbFeature${i}">${FB_VERDICTS.map(v=>`<option>${v}</option>`).join("")}</select></label>`).join("");
+  for(const ty of EVENT_TYPES)$("fbMissType").insertAdjacentHTML("beforeend",`<option>${esc(ty)}</option>`);
+  const saved=store.get("feedbackDraft",{});
+  FB_FEATURES.forEach((f,i)=>{if(saved.features&&saved.features[f])$("fbFeature"+i).value=saved.features[f]});
+  for(const[id,key]of[["fbActualDeaths","actualDeaths"],["fbActualAllyDeaths","actualAllyDeaths"],
+    ["fbActualEnemyDeaths","actualEnemyDeaths"],["fbActualSpecials","actualSpecials"],
+    ["fbConfusing","confusing"],["fbFree","free"],["fbVideoCond","videoCond"]])
+    if(saved[key]!==undefined)$(id).value=saved[key];
+})();
+function feedbackData(){
+  const count=ty=>events.filter(e=>e.type===ty).length;
+  const features={};FB_FEATURES.forEach((f,i)=>features[f]=$("fbFeature"+i).value);
+  return{
+    app:"Splat Log static feedback",version:5,createdAt:new Date().toISOString(),
+    match:{result:$("result").value,rule:$("rule").value,stage:$("stage").value,
+      weapon:$("weapon").value.trim(),mode:$("mode").value},
+    detected:{selfDeaths:count("デス"),allyDeaths:count("味方デス推定"),
+      enemyDeaths:count("敵デス推定"),specialUses:count("スペシャル使用"),events:events.length},
+    actual:{selfDeaths:$("fbActualDeaths").value,allyDeaths:$("fbActualAllyDeaths").value,
+      enemyDeaths:$("fbActualEnemyDeaths").value,specialUses:$("fbActualSpecials").value},
+    features,
+    eventVerdicts:events.filter(e=>e.verdict).map(e=>({t:e.t,type:e.type,verdict:e.verdict,conf:e.conf||""})),
+    misses:fbMisses,
+    confusing:$("fbConfusing").value.trim(),free:$("fbFree").value.trim(),
+    videoCond:$("fbVideoCond").value.trim()
+  };
+}
+function feedbackText(){
+  const d=feedbackData();
+  const lines=[
+    "## Splat Log テスト利用フィードバック","",
+    `- ルール: ${d.match.rule} / ステージ: ${d.match.stage} / ブキ: ${d.match.weapon||"未入力"} / 勝敗: ${d.match.result||"不明"}`,
+    `- 入力モード: ${d.match.mode}`,
+    `- 動画の条件: ${d.videoCond||"未入力"}`,"",
+    "### 検出数 vs 実際の数値",
+    `- 自分のデス: 検出 ${d.detected.selfDeaths} / 実際 ${d.actual.selfDeaths||"未入力"}`,
+    `- 味方デス: 推定 ${d.detected.allyDeaths} / 実際 ${d.actual.allyDeaths||"未入力"}`,
+    `- 敵デス: 推定 ${d.detected.enemyDeaths} / 実際 ${d.actual.enemyDeaths||"未入力"}`,
+    `- スペシャル使用: 候補 ${d.detected.specialUses} / 実際 ${d.actual.specialUses||"未入力"}`,"",
+    "### 機能ごとの判定",
+    ...Object.entries(d.features).map(([k,v])=>`- ${k}: ${v}`),"",
+    "### イベント判定（タイムライン）",
+    ...(d.eventVerdicts.length?d.eventVerdicts.map(e=>`- ${fmt(e.t)} ${e.type}: ${e.verdict}`):["- なし"]),"",
+    "### 見逃し",
+    ...(d.misses.length?d.misses.map(m=>`- ${fmt(m.t)} ${m.type}`):["- なし"]),"",
+    "### 操作・表示で迷った点",d.confusing||"なし","",
+    "### その他",d.free||"なし","",
+    "```json",JSON.stringify(d,null,2),"```"
+  ];
+  return lines.join("\n");
+}
+function renderFeedback(){
+  const d=feedbackData();
+  $("fbCompare").textContent=`検出数: 自分デス ${d.detected.selfDeaths} / 味方デス推定 ${d.detected.allyDeaths} / 敵デス推定 ${d.detected.enemyDeaths} / スペシャル候補 ${d.detected.specialUses}（イベント合計 ${d.detected.events}件、判定済み ${d.eventVerdicts.length}件）`;
+  $("fbMissList").innerHTML=fbMisses.map((m,i)=>`<div class="item"><span>${fmt(m.t)} <b>${esc(m.type)}</b>（見逃し）</span><button data-del-miss="${i}">削除</button></div>`).join("");
+  $("fbMissList").querySelectorAll("[data-del-miss]").forEach(b=>b.addEventListener("click",()=>{
+    fbMisses.splice(+b.dataset.delMiss,1);store.set("fbMisses",fbMisses);renderFeedback()}));
+  $("fbPreview").textContent=feedbackText();
+  store.set("feedbackDraft",{features:d.features,actualDeaths:d.actual.selfDeaths,
+    actualAllyDeaths:d.actual.allyDeaths,actualEnemyDeaths:d.actual.enemyDeaths,
+    actualSpecials:d.actual.specialUses,confusing:d.confusing,free:d.free,videoCond:d.videoCond});
+}
+$("fbAddMiss").addEventListener("click",()=>{
+  fbMisses.push({t:parseFloat($("fbMissTime").value)||0,type:$("fbMissType").value});
+  fbMisses.sort((a,b)=>a.t-b.t);store.set("fbMisses",fbMisses);renderFeedback();
+});
+for(const id of["fbActualDeaths","fbActualAllyDeaths","fbActualEnemyDeaths","fbActualSpecials","fbConfusing","fbFree","fbVideoCond"])
+  $(id).addEventListener("input",renderFeedback);
+FB_FEATURES.forEach((f,i)=>$("fbFeature"+i).addEventListener("change",renderFeedback));
+$("fbIssueBtn").addEventListener("click",()=>{
+  const body=feedbackText();
+  const title=encodeURIComponent("[feedback] テスト利用フィードバック");
+  const url=`https://github.com/NullUser52/SplatLog/issues/new?title=${title}&body=${encodeURIComponent(body)}`;
+  if(url.length>7500){
+    $("fbStatus").textContent="内容が長くIssueリンクに収まりません。「JSONで書き出す」か「内容をコピー」で送ってください。";
+    return;
+  }
+  window.open(url,"_blank","noopener");
+  $("fbStatus").textContent="GitHub Issueの作成画面を開きました。内容を確認して送信してください（GitHubアカウントが必要です）。";
+});
+$("fbCopyBtn").addEventListener("click",async()=>{
+  try{await navigator.clipboard.writeText(feedbackText());$("fbStatus").textContent="フィードバック内容をコピーしました。Discordなどに貼って送れます。"}
+  catch(e){prompt("コピーしてください",feedbackText())}
+});
+$("fbJsonBtn").addEventListener("click",()=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(feedbackData(),null,2)],{type:"application/json"}));
+  a.download="splatlog-feedback.json";a.click();URL.revokeObjectURL(a.href);
+});
+
+function renderAll(){renderSummary();renderEvents();renderMatches();renderLabels();renderRoles();renderKnowledge();renderMaster();renderFeedback()}
 renderAll();
