@@ -21,6 +21,14 @@ $("tabs").addEventListener("click",e=>{
   if(b.dataset.tab==="summary")renderSummary();
 });
 
+// ---- modals (all text/number input happens in a modal) ----
+function openModal(id){const m=$(id);m.hidden=false;const f=m.querySelector("input,select,textarea");if(f)f.focus()}
+function closeModal(el){el.closest(".modal").hidden=true;renderAll()}
+document.querySelectorAll("[data-open-modal]").forEach(b=>b.addEventListener("click",()=>openModal(b.dataset.openModal)));
+document.querySelectorAll("[data-close-modal]").forEach(b=>b.addEventListener("click",()=>closeModal(b)));
+document.querySelectorAll(".modal").forEach(m=>m.addEventListener("click",e=>{if(e.target===m){m.hidden=true;renderAll()}}));
+document.addEventListener("keydown",e=>{if(e.key==="Escape")document.querySelectorAll(".modal").forEach(m=>m.hidden=true)});
+
 // ---- selects / datalist ----
 for(const r of D.rules)$("rule").insertAdjacentHTML("beforeend",`<option>${esc(r)}</option>`);
 for(const s of D.stages){$("stage").insertAdjacentHTML("beforeend",`<option>${esc(s)}</option>`);$("noteStage").insertAdjacentHTML("beforeend",`<option>${esc(s)}</option>`)}
@@ -172,12 +180,11 @@ function renderSummary(){
 }
 
 // ---- timeline ----
-for(const ty of EVENT_TYPES){
-  const b=document.createElement("button");b.textContent="＋"+ty;
-  b.addEventListener("click",()=>{events.push({t:Math.round(video.currentTime||0),type:ty,conf:"手入力",basis:"手動追加",manual:true});
-    events.sort((a,b2)=>a.t-b2.t);renderAll()});
-  $("addEventBtns").appendChild(b);
-}
+for(const ty of EVENT_TYPES)$("eventType").insertAdjacentHTML("beforeend",`<option>${esc(ty)}</option>`);
+$("addEventBtn").addEventListener("click",()=>{
+  events.push({t:parseFloat($("eventTime").value)||0,type:$("eventType").value,conf:"手入力",basis:"手動追加",manual:true});
+  events.sort((x,y)=>x.t-y.t);$("eventModal").hidden=true;renderAll();
+});
 function renderEvents(){
   $("eventCount").textContent=events.length?`（${events.length}件）`:"";
   $("events").innerHTML=events.length?events.map((e,i)=>`
@@ -265,7 +272,7 @@ function renderLabels(){
 $("addLabelBtn").addEventListener("click",()=>{
   const list=store.get("labels",[]);
   list.push({t:parseFloat($("labelTime").value)||0,kind:$("labelKind").value,reason:$("labelReason").value,memo:$("labelMemo").value});
-  list.sort((a,b)=>a.t-b.t);store.set("labels",list);renderLabels();
+  list.sort((a,b)=>a.t-b.t);store.set("labels",list);$("labelModal").hidden=true;renderLabels();
 });
 const ROLES=["前衛","前中衛","中衛","後衛"];
 function renderRoles(){
@@ -288,12 +295,12 @@ function renderKnowledge(){
 $("addRuleBtn").addEventListener("click",()=>{
   if(!$("ruleCond").value.trim()||!$("ruleAction").value.trim())return;
   const l=store.get("rules",[]);l.push({cond:$("ruleCond").value.trim(),action:$("ruleAction").value.trim()});
-  store.set("rules",l);$("ruleCond").value=$("ruleAction").value="";renderKnowledge();
+  store.set("rules",l);$("ruleCond").value=$("ruleAction").value="";$("ruleModal").hidden=true;renderKnowledge();
 });
 $("addNoteBtn").addEventListener("click",()=>{
   if(!$("noteText").value.trim())return;
   const l=store.get("notes",[]);l.push({stage:$("noteStage").value,text:$("noteText").value.trim()});
-  store.set("notes",l);$("noteText").value="";renderKnowledge();
+  store.set("notes",l);$("noteText").value="";$("noteModal").hidden=true;renderKnowledge();
 });
 function renderMaster(){
   $("masterInfo").textContent=`ブキ ${D.weapons.length}件（役割タグ初期値つき）／ステージ ${D.stages.length}件／スペシャル ${D.specials.length}件`;
@@ -369,13 +376,19 @@ function renderFeedback(){
   $("fbMissList").querySelectorAll("[data-del-miss]").forEach(b=>b.addEventListener("click",()=>{
     fbMisses.splice(+b.dataset.delMiss,1);store.set("fbMisses",fbMisses);renderFeedback()}));
   $("fbPreview").textContent=feedbackText();
+  const answered=Object.values(d.features).filter(v=>v!=="未回答").length;
+  $("fbFeatureStatus").textContent=answered?`${answered}/${FB_FEATURES.length} 項目入力済み`:"未入力";
+  const actualFilled=Object.values(d.actual).filter(v=>v!=="").length;
+  $("fbActualStatus").textContent=actualFilled?`${actualFilled}/4 項目入力済み`:"未入力";
+  $("fbMissStatus").textContent=`${fbMisses.length}件`;
+  $("fbFreeStatus").textContent=(d.confusing||d.free||d.videoCond)?"入力済み":"未入力";
   store.set("feedbackDraft",{features:d.features,actualDeaths:d.actual.selfDeaths,
     actualAllyDeaths:d.actual.allyDeaths,actualEnemyDeaths:d.actual.enemyDeaths,
     actualSpecials:d.actual.specialUses,confusing:d.confusing,free:d.free,videoCond:d.videoCond});
 }
 $("fbAddMiss").addEventListener("click",()=>{
   fbMisses.push({t:parseFloat($("fbMissTime").value)||0,type:$("fbMissType").value});
-  fbMisses.sort((a,b)=>a.t-b.t);store.set("fbMisses",fbMisses);renderFeedback();
+  fbMisses.sort((a,b)=>a.t-b.t);store.set("fbMisses",fbMisses);$("fbMissModal").hidden=true;renderFeedback();
 });
 for(const id of["fbActualDeaths","fbActualAllyDeaths","fbActualEnemyDeaths","fbActualSpecials","fbConfusing","fbFree","fbVideoCond"])
   $(id).addEventListener("input",renderFeedback);
@@ -401,5 +414,9 @@ $("fbJsonBtn").addEventListener("click",()=>{
   a.download="splatlog-feedback.json";a.click();URL.revokeObjectURL(a.href);
 });
 
-function renderAll(){renderSummary();renderEvents();renderMatches();renderLabels();renderRoles();renderKnowledge();renderMaster();renderFeedback()}
+function renderMatchSummary(){
+  const parts=[$("rule").value,$("stage").value,$("weapon").value.trim(),$("result").value].filter(Boolean);
+  $("matchInfoSummary").textContent=parts.length?parts.join(" / "):"未入力（任意です）";
+}
+function renderAll(){renderSummary();renderEvents();renderMatches();renderLabels();renderRoles();renderKnowledge();renderMaster();renderFeedback();renderMatchSummary()}
 renderAll();

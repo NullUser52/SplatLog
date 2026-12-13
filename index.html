@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Splat Log — スプラトゥーン3映像解析（非公式）</title>
 <meta name="description" content="動画を送信せず、ブラウザ内でスプラトゥーン3の試合映像を解析する非公式ツール。">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <header>
@@ -28,28 +28,34 @@
 
 <main>
 <section id="tab-analyze" class="tab active">
+  <div class="steps">
+    <div class="step"><b>1</b><span>動画を選ぶ</span></div>
+    <div class="step"><b>2</b><span>自動解析を開始</span></div>
+    <div class="step"><b>3</b><span>サマリーで結果を見る</span></div>
+  </div>
   <div class="grid2">
     <div class="card">
-      <h2>動画</h2>
-      <div id="drop">動画をドラッグ＆ドロップ<br><small>MP4 / WebM、自分視点・16:9・720p以上推奨。動画はこの端末の外へ出ません。</small></div>
-      <input type="file" id="file" accept="video/mp4,video/webm,video/*">
+      <h2>1. 動画を選ぶ</h2>
+      <div id="drop" role="button" tabindex="0">ここを押して動画を選ぶ<br><small>またはドラッグ＆ドロップ。MP4 / WebM、自分視点・16:9・720p以上推奨。動画はこの端末の外へ出ません。</small></div>
+      <input type="file" id="file" accept="video/mp4,video/webm,video/*" hidden>
       <video id="video" controls playsinline></video>
       <div class="row">
         <label>入力モード
           <select id="mode">
             <option value="normal">通常プレイ映像</option>
             <option value="memory-player">メモリー再生・プレイヤー視点</option>
-            <option value="memory-overhead">メモリー再生・俯瞰視点（静的版では人数推定のみ）</option>
+            <option value="memory-overhead">メモリー再生・俯瞰視点（人数推定のみ）</option>
           </select>
         </label>
         <label>検出間隔
           <select id="interval"><option value="0.5">0.5秒</option><option value="1" selected>1秒</option><option value="2">2秒</option></select>
         </label>
       </div>
+      <h2>2. 解析する</h2>
       <div class="row">
-        <button id="analyzeBtn" class="primary">自動解析を開始</button>
-        <button id="sampleBtn">サンプル試合を読み込む</button>
-        <button id="clearBtn">編集内容をクリア</button>
+        <button id="analyzeBtn" class="primary big">自動解析を開始</button>
+        <button id="sampleBtn">サンプルで試す</button>
+        <button id="clearBtn">クリア</button>
       </div>
       <progress id="progress" value="0" max="1" hidden></progress>
       <p id="status" role="status"></p>
@@ -61,17 +67,12 @@
 
     <div class="card">
       <h2>試合情報（任意）</h2>
-      <div class="form">
-        <label>勝敗 <select id="result"><option value="">不明</option><option>勝ち</option><option>負け</option></select></label>
-        <label>ルール <select id="rule"></select></label>
-        <label>ステージ <select id="stage"></select></label>
-        <label>自分のブキ <input id="weapon" list="weaponList" placeholder="ブキ名で検索"><datalist id="weaponList"></datalist></label>
-        <label>カウントリード（味方−敵、任意） <input id="countLead" type="number" step="1" placeholder="例: 12"></label>
-        <label>メモ <textarea id="memo" rows="3"></textarea></label>
+      <p id="matchInfoSummary" class="summaryLine">未入力</p>
+      <div class="row">
+        <button data-open-modal="matchModal" class="primary">試合情報を入力</button>
+        <button id="saveBtn">この試合を保存</button>
       </div>
-      <p id="weaponInfo" class="muted"></p>
-      <button id="saveBtn" class="primary">この試合を保存</button>
-      <p class="muted">保存先はこのブラウザ内（localStorage）です。動画は保存されません。端末を変える場合は試合一覧からJSONを書き出してください。</p>
+      <p class="muted">保存先はこのブラウザ内です。動画は保存されません。</p>
     </div>
   </div>
 </section>
@@ -86,8 +87,8 @@
 <section id="tab-timeline" class="tab">
   <div class="card">
     <h2>タイムライン <span id="eventCount" class="muted"></span></h2>
-    <div class="row" id="addEventBtns"></div>
-    <p class="muted">時刻を押すと動画がその場面へ移動します。誤検出は削除でき、指標は再計算されます。</p>
+    <p class="muted">時刻を押すとその場面へ移動します。各イベントに「正しい／誤検出」を付けると、フィードバックに含まれます。</p>
+    <div class="row"><button data-open-modal="eventModal" class="primary">＋ イベントを追加</button></div>
     <div id="events"></div>
   </div>
 </section>
@@ -108,18 +109,13 @@
 <section id="tab-input" class="tab">
   <div class="card">
     <h2>場面ラベル</h2>
-    <div class="form">
-      <label>時刻（秒） <input id="labelTime" type="number" min="0" step="0.5" value="0"></label>
-      <label>種類 <select id="labelKind"><option>良い動き</option><option>悪い動き</option><option>こうしたらよかった</option><option>戦況が良くなった転換点</option><option>戦況が悪くなった転換点</option></select></label>
-      <label>理由 <select id="labelReason"><option>人数差の判断</option><option>位置取り</option><option>スペシャルの使い方</option><option>味方との連携</option><option>敵の位置把握</option><option>AIM・対面</option><option>その他</option></select></label>
-      <label>メモ <input id="labelMemo"></label>
-    </div>
-    <button id="addLabelBtn" class="primary">ラベルを保存</button>
+    <p class="muted">良い動き・悪い動きなど、振り返りたい場面を記録します。</p>
+    <div class="row"><button data-open-modal="labelModal" class="primary">＋ 場面ラベルを追加</button></div>
     <div id="labelList"></div>
   </div>
   <div class="card">
     <h2>役割タグ（全173件）</h2>
-    <p class="muted">初期値はプロジェクト作成者の入力です。変更はこのブラウザに保存されます。</p>
+    <p class="muted">ブキごとに役割を1つ選んでください。押した時点で保存されます。</p>
     <input id="roleSearch" placeholder="ブキ名で検索">
     <div id="roleList"></div>
   </div>
@@ -128,20 +124,13 @@
 <section id="tab-master" class="tab">
   <div class="card">
     <h2>知識ベース</h2>
-    <div class="form">
-      <label>条件 <input id="ruleCond" placeholder="例: 人数不利のとき"></label>
-      <label>推奨行動 <input id="ruleAction" placeholder="例: 味方の復帰を待つ"></label>
-    </div>
-    <button id="addRuleBtn" class="primary">ルールを登録</button>
+    <p class="muted">「こういう場面ではこう動く」という自分のルールを登録します。</p>
+    <div class="row"><button data-open-modal="ruleModal" class="primary">＋ ルールを登録</button></div>
     <div id="ruleList"></div>
   </div>
   <div class="card">
     <h2>ステージ別注意点</h2>
-    <div class="form">
-      <label>ステージ <select id="noteStage"></select></label>
-      <label>注意点 <input id="noteText"></label>
-    </div>
-    <button id="addNoteBtn" class="primary">注意点を登録</button>
+    <div class="row"><button data-open-modal="noteModal" class="primary">＋ 注意点を登録</button></div>
     <div id="noteList"></div>
   </div>
   <div class="card">
@@ -155,34 +144,19 @@
 <section id="tab-feedback" class="tab">
   <div class="card">
     <h2>テスト利用フィードバック</h2>
-    <p class="muted">解析結果が合っていたかを教えてください。動画や個人情報は送信されません。送信先のGitHub Issueは公開されるので、プレイヤー名などは書かないでください。</p>
-    <h3>機能ごとの判定</h3>
-    <div id="fbFeatures" class="form"></div>
-    <h3>実際の数値（分かる範囲で）</h3>
-    <div class="form">
-      <label>自分のデス数（リザルト） <input id="fbActualDeaths" type="number" min="0"></label>
-      <label>味方デスの合計（リザルト） <input id="fbActualAllyDeaths" type="number" min="0"></label>
-      <label>敵デスの合計（リザルト） <input id="fbActualEnemyDeaths" type="number" min="0"></label>
-      <label>スペシャル使用回数（リザルト） <input id="fbActualSpecials" type="number" min="0"></label>
+    <p class="muted">上から順に押して入力してください。動画や個人情報は送信されません。送信先のGitHub Issueは公開されるので、プレイヤー名などは書かないでください。</p>
+    <div class="fbSteps">
+      <button class="fbStep" data-open-modal="fbFeatureModal"><b>1</b><span>機能ごとの判定</span><small id="fbFeatureStatus">未入力</small></button>
+      <button class="fbStep" data-open-modal="fbActualModal"><b>2</b><span>実際の数値</span><small id="fbActualStatus">未入力</small></button>
+      <button class="fbStep" data-open-modal="fbMissModal"><b>3</b><span>見逃し</span><small id="fbMissStatus">0件</small></button>
+      <button class="fbStep" data-open-modal="fbFreeModal"><b>4</b><span>迷った点・その他</span><small id="fbFreeStatus">未入力</small></button>
     </div>
     <p id="fbCompare" class="muted"></p>
-    <h3>見逃し（検出されなかった場面）</h3>
-    <div class="row">
-      <label>時刻（秒） <input id="fbMissTime" type="number" min="0" step="0.5" value="0"></label>
-      <label>種類 <select id="fbMissType"></select></label>
-      <button id="fbAddMiss">見逃しを追加</button>
-    </div>
     <div id="fbMissList"></div>
-    <h3>操作・表示で迷った点</h3>
-    <div class="form">
-      <label>迷った点・分かりにくかった点 <textarea id="fbConfusing" rows="3" placeholder="例: 解析の開始ボタンが見つけにくかった"></textarea></label>
-      <label>その他気づいたこと <textarea id="fbFree" rows="3"></textarea></label>
-      <label>動画の条件 <input id="fbVideoCond" placeholder="例: 1080p60 / 自分視点 / オーバーレイなし"></label>
-    </div>
-    <h3>送信</h3>
-    <p class="muted">タイムラインで各イベントに付けた「正しい／誤検出」判定も一緒に送られます。</p>
+    <h3>5. 送信</h3>
+    <p class="muted">タイムラインで付けた「正しい／誤検出」判定も一緒に送られます。</p>
     <div class="row">
-      <button id="fbIssueBtn" class="primary">GitHub Issueで送る</button>
+      <button id="fbIssueBtn" class="primary big">GitHub Issueで送る</button>
       <button id="fbCopyBtn">内容をコピー</button>
       <button id="fbJsonBtn">JSONで書き出す</button>
     </div>
@@ -199,7 +173,133 @@
   <p>Splat Logは非公式ツールであり、任天堂とは関係ありません。自動検出は推定です。確定値として扱う前に、タイムラインで場面を確認してください。</p>
   <p>保存されるのは試合メタデータ・イベント・入力内容のみで、このブラウザ内（localStorage）に保存されます。動画は送信・保存されません。</p>
 </footer>
-<script src="data.js?v=5"></script>
-<script src="app.js?v=5"></script>
+
+<!-- Modals: all text/number input happens here -->
+<div class="modal" id="matchModal" hidden role="dialog" aria-modal="true" aria-label="試合情報を入力">
+  <div class="modalBox">
+    <h2>試合情報を入力</h2>
+    <div class="form">
+      <label>勝敗 <select id="result"><option value="">不明</option><option>勝ち</option><option>負け</option></select></label>
+      <label>ルール <select id="rule"></select></label>
+      <label>ステージ <select id="stage"></select></label>
+      <label>自分のブキ <input id="weapon" list="weaponList" placeholder="ブキ名で検索"><datalist id="weaponList"></datalist></label>
+      <label>カウントリード（味方−敵、任意） <input id="countLead" type="number" step="1" placeholder="例: 12"></label>
+      <label>メモ <textarea id="memo" rows="3"></textarea></label>
+    </div>
+    <p id="weaponInfo" class="muted"></p>
+    <div class="row modalActions"><button class="primary" data-close-modal>入力を終える</button></div>
+  </div>
+</div>
+
+<div class="modal" id="eventModal" hidden role="dialog" aria-modal="true" aria-label="イベントを追加">
+  <div class="modalBox">
+    <h2>イベントを追加</h2>
+    <div class="form">
+      <label>種類 <select id="eventType"></select></label>
+      <label>時刻（秒） <input id="eventTime" type="number" min="0" step="0.5" value="0"></label>
+    </div>
+    <div class="row modalActions">
+      <button id="addEventBtn" class="primary">追加する</button>
+      <button data-close-modal>キャンセル</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="labelModal" hidden role="dialog" aria-modal="true" aria-label="場面ラベルを追加">
+  <div class="modalBox">
+    <h2>場面ラベルを追加</h2>
+    <div class="form">
+      <label>時刻（秒） <input id="labelTime" type="number" min="0" step="0.5" value="0"></label>
+      <label>種類 <select id="labelKind"><option>良い動き</option><option>悪い動き</option><option>こうしたらよかった</option><option>戦況が良くなった転換点</option><option>戦況が悪くなった転換点</option></select></label>
+      <label>理由 <select id="labelReason"><option>人数差の判断</option><option>位置取り</option><option>スペシャルの使い方</option><option>味方との連携</option><option>敵の位置把握</option><option>AIM・対面</option><option>その他</option></select></label>
+      <label>メモ <input id="labelMemo"></label>
+    </div>
+    <div class="row modalActions">
+      <button id="addLabelBtn" class="primary">保存する</button>
+      <button data-close-modal>キャンセル</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="ruleModal" hidden role="dialog" aria-modal="true" aria-label="ルールを登録">
+  <div class="modalBox">
+    <h2>ルールを登録</h2>
+    <div class="form">
+      <label>条件 <input id="ruleCond" placeholder="例: 人数不利のとき"></label>
+      <label>推奨行動 <input id="ruleAction" placeholder="例: 味方の復帰を待つ"></label>
+    </div>
+    <div class="row modalActions">
+      <button id="addRuleBtn" class="primary">登録する</button>
+      <button data-close-modal>キャンセル</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="noteModal" hidden role="dialog" aria-modal="true" aria-label="注意点を登録">
+  <div class="modalBox">
+    <h2>ステージ別注意点を登録</h2>
+    <div class="form">
+      <label>ステージ <select id="noteStage"></select></label>
+      <label>注意点 <input id="noteText"></label>
+    </div>
+    <div class="row modalActions">
+      <button id="addNoteBtn" class="primary">登録する</button>
+      <button data-close-modal>キャンセル</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="fbFeatureModal" hidden role="dialog" aria-modal="true" aria-label="機能ごとの判定">
+  <div class="modalBox">
+    <h2>1. 機能ごとの判定</h2>
+    <p class="muted">各機能の結果が合っていたか選んでください。</p>
+    <div id="fbFeatures" class="form"></div>
+    <div class="row modalActions"><button class="primary" data-close-modal>入力を終える</button></div>
+  </div>
+</div>
+
+<div class="modal" id="fbActualModal" hidden role="dialog" aria-modal="true" aria-label="実際の数値">
+  <div class="modalBox">
+    <h2>2. 実際の数値</h2>
+    <p class="muted">リザルト画面の数値を、分かる範囲で入れてください。</p>
+    <div class="form">
+      <label>自分のデス数 <input id="fbActualDeaths" type="number" min="0"></label>
+      <label>味方デスの合計 <input id="fbActualAllyDeaths" type="number" min="0"></label>
+      <label>敵デスの合計 <input id="fbActualEnemyDeaths" type="number" min="0"></label>
+      <label>スペシャル使用回数 <input id="fbActualSpecials" type="number" min="0"></label>
+    </div>
+    <div class="row modalActions"><button class="primary" data-close-modal>入力を終える</button></div>
+  </div>
+</div>
+
+<div class="modal" id="fbMissModal" hidden role="dialog" aria-modal="true" aria-label="見逃しを追加">
+  <div class="modalBox">
+    <h2>3. 見逃しを追加</h2>
+    <p class="muted">検出されなかった場面の時刻と種類を入れてください。</p>
+    <div class="form">
+      <label>時刻（秒） <input id="fbMissTime" type="number" min="0" step="0.5" value="0"></label>
+      <label>種類 <select id="fbMissType"></select></label>
+    </div>
+    <div class="row modalActions">
+      <button id="fbAddMiss" class="primary">追加する</button>
+      <button data-close-modal>入力を終える</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="fbFreeModal" hidden role="dialog" aria-modal="true" aria-label="迷った点・その他">
+  <div class="modalBox">
+    <h2>4. 迷った点・その他</h2>
+    <div class="form">
+      <label>操作・表示で迷った点 <textarea id="fbConfusing" rows="3" placeholder="例: 解析の開始ボタンが見つけにくかった"></textarea></label>
+      <label>その他気づいたこと <textarea id="fbFree" rows="3"></textarea></label>
+      <label>動画の条件 <input id="fbVideoCond" placeholder="例: 1080p60 / 自分視点 / オーバーレイなし"></label>
+    </div>
+    <div class="row modalActions"><button class="primary" data-close-modal>入力を終える</button></div>
+  </div>
+</div>
+
+<script src="data.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
