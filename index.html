@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Splat Log — スプラトゥーン3映像解析（非公式）</title>
 <meta name="description" content="動画を送信せず、ブラウザ内でスプラトゥーン3の試合映像を解析する非公式ツール。">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <header>
@@ -23,6 +23,7 @@
   <button data-tab="matches">試合一覧 <span id="matchCount"></span></button>
   <button data-tab="input">入力</button>
   <button data-tab="master">マスタ・知識</button>
+  <button data-tab="calibration">判定・校正</button>
   <button data-tab="feedback">フィードバック</button>
 </nav>
 
@@ -38,7 +39,7 @@
       <h2>1. 動画を選ぶ</h2>
       <div id="drop" role="button" tabindex="0">ここを押して動画を選ぶ<br><small>またはドラッグ＆ドロップ。MP4 / WebM、自分視点・16:9・720p以上推奨。動画はこの端末の外へ出ません。</small></div>
       <input type="file" id="file" accept="video/mp4,video/webm,video/*" hidden>
-      <video id="video" controls playsinline></video>
+      <div class="videoWrap"><video id="video" controls playsinline></video><div id="hudBoxes" hidden></div></div>
       <div class="row">
         <label>入力モード
           <select id="mode">
@@ -50,6 +51,10 @@
         <label>検出間隔
           <select id="interval"><option value="0.25">0.25秒（細かい・時間かかる）</option><option value="0.5">0.5秒</option><option value="1" selected>1秒</option><option value="2">2秒</option></select>
         </label>
+      </div>
+      <div class="row">
+        <label>感度 <input id="sensitivity" type="range" min="50" max="150" value="100"> <span id="sensitivityVal">100%</span></label>
+        <label><input id="hudOverlay" type="checkbox"> HUD検出領域を表示</label>
       </div>
       <h2>2. 解析する</h2>
       <div class="row">
@@ -114,6 +119,12 @@
     <div id="labelList"></div>
   </div>
   <div class="card">
+    <h2>スペシャル評価基準（全19種）</h2>
+    <p class="muted">抱え落ちの重みと使い方の志向を選んでください。押した時点で保存され、サマリーの改善ポイントに反映されます。</p>
+    <input id="specialSearch" placeholder="スペシャル名で検索">
+    <div id="specialList"></div>
+  </div>
+  <div class="card">
     <h2>役割タグ（全173件）</h2>
     <p class="muted">ブキごとに役割を1つ選んでください。押した時点で保存されます。</p>
     <input id="roleSearch" placeholder="ブキ名で検索">
@@ -138,6 +149,14 @@
     <p id="masterInfo"></p>
     <input id="masterSearch" placeholder="ブキ／ステージを検索">
     <div id="masterList"></div>
+  </div>
+</section>
+
+<section id="tab-calibration" class="tab">
+  <div class="card">
+    <h2>判定・校正</h2>
+    <p class="muted">試合中の推定と、リザルト確定値（手入力）を照合します。ずれている場合はタイムラインでイベントを修正してください。</p>
+    <div id="calibrationBody"></div>
   </div>
 </section>
 
@@ -191,9 +210,21 @@
       <label>塗りポイント（リザルト、任意） <input id="paint" type="number" min="0"></label>
       <label>カウント（味方、任意） <input id="countAlly" type="number" min="0"></label>
       <label>カウント（敵、任意） <input id="countEnemy" type="number" min="0"></label>
+      <label>自分のスロット <select id="selfSlot"><option value="">不明</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+      <label>味方スロット1のブキ <input id="allyWeapon1" list="weaponList"></label>
+      <label>味方スロット2のブキ <input id="allyWeapon2" list="weaponList"></label>
+      <label>味方スロット3のブキ <input id="allyWeapon3" list="weaponList"></label>
+      <label>味方スロット4のブキ <input id="allyWeapon4" list="weaponList"></label>
+      <label>敵スロット1のブキ <input id="enemyWeapon1" list="weaponList"></label>
+      <label>敵スロット2のブキ <input id="enemyWeapon2" list="weaponList"></label>
+      <label>敵スロット3のブキ <input id="enemyWeapon3" list="weaponList"></label>
+      <label>敵スロット4のブキ <input id="enemyWeapon4" list="weaponList"></label>
       <label>メモ <textarea id="memo" rows="3"></textarea></label>
     </div>
     <p id="weaponInfo" class="muted"></p>
+    <h3>個人別成績（リザルト、任意）</h3>
+    <p class="muted">各スロットのキル／デス／アシスト／スペシャル／塗りを、分かる範囲で入れてください。</p>
+    <div id="personalStats" class="form"></div>
     <div class="row modalActions"><button class="primary" data-close-modal>入力を終える</button></div>
   </div>
 </div>
@@ -232,8 +263,15 @@
   <div class="modalBox">
     <h2>ルールを登録</h2>
     <div class="form">
-      <label>条件 <input id="ruleCond" placeholder="例: 人数不利のとき"></label>
+      <label>条件（自由文） <input id="ruleCond" placeholder="例: 人数不利のとき"></label>
+      <label>人数状況 <select id="ruleAlive"><option value="">指定なし</option><option>人数有利</option><option>人数不利</option><option>同数</option></select></label>
+      <label>ルール <select id="ruleRule"><option value="">指定なし</option></select></label>
+      <label>ステージ <select id="ruleStage"><option value="">指定なし</option></select></label>
+      <label>スペシャル状況 <select id="ruleSpecial"><option value="">指定なし</option><option>SP満タン</option><option>SP使用直後</option><option>SPなし</option></select></label>
+      <label>時間帯 <select id="ruleTime"><option value="">指定なし</option><option>序盤</option><option>中盤</option><option>終盤</option></select></label>
       <label>推奨行動 <input id="ruleAction" placeholder="例: 味方の復帰を待つ"></label>
+      <label>補足 <input id="ruleNote"></label>
+      <label><input id="ruleEnabled" type="checkbox" checked> 有効</label>
     </div>
     <div class="row modalActions">
       <button id="addRuleBtn" class="primary">登録する</button>
@@ -247,6 +285,8 @@
     <h2>ステージ別注意点を登録</h2>
     <div class="form">
       <label>ステージ <select id="noteStage"></select></label>
+      <label>ルール（任意） <select id="noteRule"><option value="">指定なし</option></select></label>
+      <label>カテゴリ <select id="noteCategory"><option>ライン上げ</option><option>打開</option><option>抑え・防衛</option><option>危険箇所</option><option>その他</option></select></label>
       <label>注意点 <input id="noteText"></label>
     </div>
     <div class="row modalActions">
@@ -306,7 +346,7 @@
   </div>
 </div>
 
-<script src="data.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="data.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

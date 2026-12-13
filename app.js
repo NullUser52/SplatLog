@@ -33,8 +33,28 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")document.querySelect
 for(const r of D.rules)$("rule").insertAdjacentHTML("beforeend",`<option>${esc(r)}</option>`);
 for(const s of D.stages){$("stage").insertAdjacentHTML("beforeend",`<option>${esc(s)}</option>`);$("noteStage").insertAdjacentHTML("beforeend",`<option>${esc(s)}</option>`)}
 for(const w of D.weapons)$("weaponList").insertAdjacentHTML("beforeend",`<option value="${esc(w[0])}">`);
+for(const r of D.rules){$("ruleRule").insertAdjacentHTML("beforeend",`<option>${esc(r)}</option>`);$("noteRule").insertAdjacentHTML("beforeend",`<option>${esc(r)}</option>`)}
+for(const s of D.stages)$("ruleStage").insertAdjacentHTML("beforeend",`<option>${esc(s)}</option>`);
+const PS_FIELDS=[["kills","キル"],["deaths","デス"],["assists","アシスト"],["specials","SP"],["paint","塗り"]];
+$("personalStats").innerHTML=["ally","enemy"].map(team=>[1,2,3,4].map(s=>
+  `<div class="psRow"><span>${team==="ally"?"味方":"敵"}スロット${s}</span>${PS_FIELDS.map(([f,label])=>
+  `<input id="ps-${team}${s}-${f}" type="number" min="0" placeholder="${label}" aria-label="${team==="ally"?"味方":"敵"}スロット${s} ${label}">`).join("")}</div>`).join("")).join("");
+function personalStatsData(){const o={};for(const team of["ally","enemy"])for(let s=1;s<=4;s++){o[team+s]={};
+  for(const[f]of PS_FIELDS)o[team+s][f]=$(`ps-${team}${s}-${f}`).value}return o}
+function setPersonalStats(o){if(!o)return;for(const team of["ally","enemy"])for(let s=1;s<=4;s++)
+  for(const[f]of PS_FIELDS){const el=$(`ps-${team}${s}-${f}`);if(el)el.value=(o[team+s]||{})[f]||""}}
 function roleOf(name){const over=store.get("roles",{});if(over[name])return over[name];const w=D.weapons.find(w=>w[0]===name);return w?w[1]:""}
 $("weapon").addEventListener("input",()=>{const r=roleOf($("weapon").value.trim());$("weaponInfo").textContent=r?`役割タグ: ${r}（初期値は作成者入力、入力タブで変更可）`:""});
+
+$("sensitivity").addEventListener("input",()=>$("sensitivityVal").textContent=$("sensitivity").value+"%");
+$("hudOverlay").addEventListener("change",()=>{
+  const box=$("hudBoxes");box.hidden=!$("hudOverlay").checked;
+  if(box.hidden)return;
+  const pct=(x,y,w,h,cls)=>`<i class="${cls}" style="left:${x/1280*100}%;top:${y/720*100}%;width:${w/1280*100}%;height:${h/720*100}%"></i>`;
+  box.innerHTML=[372,437,502,567].map(x=>pct(x-24,20,48,42,"")).join("")
+    +[712,777,842,907].map(x=>pct(x-24,20,48,42,"enemy")).join("")
+    +pct(1160,0,120,110,"special");
+});
 
 // ---- video load ----
 const video=$("video");
@@ -83,7 +103,8 @@ $("analyzeBtn").addEventListener("click",async()=>{
   // baseline per slot = 90th percentile; alive if score keeps >45% of baseline
   const base=arr=>{const s=[...arr].sort((a,b)=>a-b);return s[Math.floor(s.length*0.9)]||0};
   const ab=ALLY_X.map((_,i)=>base(raw.map(r=>r.ally[i]))),eb=ENEMY_X.map((_,i)=>base(raw.map(r=>r.enemy[i])));
-  const alive=(v,b)=>b>0.03&&v>0.45*b;
+  const sens=parseFloat($("sensitivity").value)/100;
+  const alive=(v,b)=>b>0.03&&v>(0.45/sens)*b;
   samples=raw.map(r=>({t:r.t,
     ally:r.ally.filter((v,i)=>alive(v,ab[i])).length,
     enemy:r.enemy.filter((v,i)=>alive(v,eb[i])).length,
@@ -190,9 +211,45 @@ function renderSummary(){
     ${slotRow("敵","敵デス推定")}
     <p class="muted">スロットは上部アイコンの左からの位置です。個人の特定はしていません。</p>
     ${resultVals?`<h3>リザルト確定値（手入力）</h3><p>${resultVals}</p>`:""}
+    ${compositionHtml()}
+    ${personalStatsHtml()}
+    ${knowledgeHtml()}
     ${chart}
     <h3>改善ポイント候補</h3><ul>${tips.map(t=>`<li>${esc(t)}</li>`).join("")}</ul>
     <p class="muted">推定と確定は分けて表示しています。リザルトの確定値は静的版では手入力のみです。</p>`;
+}
+
+function compositionHtml(){
+  const ally=[1,2,3,4].map(s=>$("allyWeapon"+s).value.trim());
+  const enemy=[1,2,3,4].map(s=>$("enemyWeapon"+s).value.trim());
+  if(!ally.some(Boolean)&&!enemy.some(Boolean))return "";
+  const row=(label,arr)=>`<div class="item"><span><b>${label}</b></span><span>${arr.map((w,i)=>`スロット${i+1}: ${esc(w||"未入力")}${w&&roleOf(w)?`（${esc(roleOf(w))}）`:""}`).join(" ／ ")}</span></div>`;
+  const self=$("selfSlot").value;
+  return `<h3>編成</h3>${row("味方",ally)}${row("敵",enemy)}${self?`<p class="muted">自分のスロット: ${esc(self)}（味方スロット${esc(self)}のデス推定 ${events.filter(e=>e.type==="味方デス推定"&&e.slot==self).length}回）</p>`:""}`;
+}
+function personalStatsHtml(){
+  const o=personalStatsData();
+  const rows=["ally","enemy"].flatMap(team=>[1,2,3,4].map(s=>{
+    const v=o[team+s];if(!Object.values(v).some(x=>x!==""))return "";
+    const w=$(team+"Weapon"+s).value.trim();
+    return `<div class="item"><span><b>${team==="ally"?"味方":"敵"}スロット${s}</b> ${esc(w)}</span><span>キル ${esc(v.kills||"—")} ／ デス ${esc(v.deaths||"—")} ／ アシスト ${esc(v.assists||"—")} ／ SP ${esc(v.specials||"—")} ／ 塗り ${esc(v.paint||"—")}</span></div>`;
+  })).filter(Boolean);
+  return rows.length?`<h3>個人別成績（リザルト確定値・手入力）</h3>${rows.join("")}`:"";
+}
+function knowledgeHtml(){
+  const rules=store.get("rules",[]).filter(r=>r.enabled!==false)
+    .filter(r=>(!r.rule||r.rule===$("rule").value)&&(!r.stage||r.stage===$("stage").value));
+  const notes=store.get("notes",[]).filter(n=>n.stage===$("stage").value&&(!n.rule||n.rule===$("rule").value));
+  const crit=store.get("specialCriteria",{});
+  const critRows=Object.entries(crit).filter(([,v])=>v.weight||v.style)
+    .map(([name,v])=>`<div class="item"><span><b>${esc(name)}</b></span><span>抱え落ち: ${esc(v.weight||"未設定")} ／ 志向: ${esc(v.style||"未設定")}</span></div>`);
+  let html="";
+  if(rules.length)html+=`<h3>知識ルール（この試合に一致）</h3>`+rules.map(r=>`<div class="item"><span><b>${esc(r.cond)}</b> → ${esc(r.action)}</span><span class="muted">${esc([r.alive,r.rule,r.stage,r.special,r.time].filter(Boolean).join(" / "))}</span></div>`).join("");
+  if(notes.length)html+=`<h3>ステージ注意点（この試合に一致）</h3>`+notes.map(n=>`<div class="item"><span><b>${esc(n.category||"その他")}</b> ${esc(n.text)}</span></div>`).join("");
+  if(critRows.length)html+=`<h3>スペシャル評価基準（設定済み）</h3>`+critRows.join("");
+  const unknown=samples.filter(s=>s.ally===0&&s.enemy===0).length;
+  if(samples.length)html+=`<p class="muted">不明区間（味方・敵とも生存表示を検出できなかったサンプル）: ${unknown}件 / ${samples.length}件。開始・リザルト・マップ画面などが含まれます。</p>`;
+  return html;
 }
 
 // ---- timeline ----
@@ -224,7 +281,11 @@ function renderEvents(){
 // ---- matches ----
 function matchData(){return{id:currentId||Date.now(),savedAt:new Date().toISOString(),
   result:$("result").value,rule:$("rule").value,stage:$("stage").value,weapon:$("weapon").value.trim(),
-  countLead:$("countLead").value,kills:$("kills").value,deaths:$("deaths").value,assists:$("assists").value,specials:$("specials").value,paint:$("paint").value,countAlly:$("countAlly").value,countEnemy:$("countEnemy").value,memo:$("memo").value,mode:$("mode").value,events,samples}}
+  countLead:$("countLead").value,kills:$("kills").value,deaths:$("deaths").value,assists:$("assists").value,specials:$("specials").value,paint:$("paint").value,countAlly:$("countAlly").value,countEnemy:$("countEnemy").value,memo:$("memo").value,mode:$("mode").value,selfSlot:$("selfSlot").value,
+  allyWeapons:[1,2,3,4].map(s=>$("allyWeapon"+s).value.trim()),
+  enemyWeapons:[1,2,3,4].map(s=>$("enemyWeapon"+s).value.trim()),
+  personalStats:personalStatsData(),duration:video.duration&&isFinite(video.duration)?Math.round(video.duration):null,
+  events,samples}}
 $("saveBtn").addEventListener("click",()=>{
   const list=store.get("matches",[]);const m=matchData();currentId=m.id;
   const i=list.findIndex(x=>x.id===m.id);if(i>=0)list[i]=m;else list.unshift(m);
@@ -234,20 +295,63 @@ function renderMatches(){
   const list=store.get("matches",[]);
   $("matchCount").textContent=list.length?`(${list.length})`:"";
   const wins=list.filter(m=>m.result==="勝ち").length,losses=list.filter(m=>m.result==="負け").length;
-  const avgDeaths=list.length?(list.reduce((a,m)=>a+(m.events||[]).filter(e=>e.type==="味方デス推定").length,0)/list.length).toFixed(1):"—";
-  $("trend").innerHTML=list.length?`<div class="stats">
-    <div class="stat"><b>${list.length}</b>保存試合数</div>
-    <div class="stat"><b>${wins}勝 ${losses}敗</b>勝敗（入力分のみ）</div>
-    <div class="stat"><b>${avgDeaths}</b>味方デス推定の平均</div></div>`
+  const ev=(m,ty)=>(m.events||[]).filter(e=>e.type===ty).length;
+  const avg=(arr)=>arr.length?(arr.reduce((x,y)=>x+y,0)/arr.length):null;
+  const fmtAvg=(v,d=1)=>v===null?"—":v.toFixed(d);
+  const winRate=(wins+losses)?Math.round(wins/(wins+losses)*100)+"%":"—";
+  const avgDeaths=avg(list.map(m=>ev(m,"デス")));
+  const avgAlly=avg(list.map(m=>ev(m,"味方デス推定")));
+  const avgEnemy=avg(list.map(m=>ev(m,"敵デス推定")));
+  const avgSpecial=avg(list.map(m=>ev(m,"スペシャル使用")));
+  // disadvantage death rate / quick re-death rate from samples+events
+  let disDeaths=0,totalDeaths=0,quick=0,respawns=0;
+  for(const m of list){
+    const samples=m.samples||[];
+    for(const e of(m.events||[])){
+      if(e.type==="デス"){totalDeaths++;
+        const near=samples.reduce((best,s)=>Math.abs(s.t-e.t)<Math.abs((best||{t:1e9}).t-e.t)?s:best,null);
+        if(near&&near.ally<near.enemy)disDeaths++;}
+      if(e.type==="復帰"){respawns++;
+        if((m.events||[]).some(d=>d.type==="デス"&&d.t>e.t&&d.t-e.t<=15))quick++;}
+    }
+  }
+  const group=(key)=>{
+    const g={};for(const m of list){const k=m[key]||"未入力";g[k]=g[k]||{n:0,w:0,l:0,deaths:0};
+      g[k].n++;if(m.result==="勝ち")g[k].w++;if(m.result==="負け")g[k].l++;g[k].deaths+=ev(m,"デス")}
+    return Object.entries(g).map(([k,v])=>`<div class="item"><span><b>${esc(k)}</b></span><span>${v.n}試合 ／ ${v.w}勝${v.l}敗 ／ 勝率 ${(v.w+v.l)?Math.round(v.w/(v.w+v.l)*100)+"%":"—"} ／ 平均デス ${(v.deaths/v.n).toFixed(1)}</span></div>`).join("");
+  };
+  const slotAvg=[1,2,3,4].map(s=>fmtAvg(avg(list.map(m=>(m.events||[]).filter(e=>e.type==="味方デス推定"&&e.slot===s).length))));
+  const deathTrend=list.slice().reverse().map(m=>ev(m,"デス")).join(" → ");
+  $("trend").innerHTML=list.length?`
+    <div class="stats">
+      <div class="stat"><b>${list.length}</b>保存試合数</div>
+      <div class="stat"><b>${wins}勝 ${losses}敗</b>勝敗（入力分のみ）</div>
+      <div class="stat"><b>${winRate}</b>勝率（入力分のみ）</div>
+      <div class="stat"><b>${fmtAvg(avgDeaths)}</b>平均デス（手入力・修正分）</div>
+      <div class="stat"><b>${fmtAvg(avgAlly)}</b>味方デス推定の平均</div>
+      <div class="stat"><b>${fmtAvg(avgEnemy)}</b>敵デス推定の平均</div>
+      <div class="stat"><b>${fmtAvg(avgSpecial)}</b>スペシャル使用候補の平均</div>
+      <div class="stat"><b>${totalDeaths?Math.round(disDeaths/totalDeaths*100)+"%":"—"}</b>人数不利デス率（推定・母数${totalDeaths}）</div>
+      <div class="stat"><b>${respawns?Math.round(quick/respawns*100)+"%":"—"}</b>復帰直後デス率（母数${respawns}）</div>
+    </div>
+    <h3>ルール別</h3>${group("rule")}
+    <h3>ステージ別</h3>${group("stage")}
+    <h3>使用ブキ別</h3>${group("weapon")}
+    <h3>味方スロット位置別 平均デス推定</h3>
+    <div class="item"><span>${slotAvg.map((v,i)=>`スロット${i+1}: ${v}`).join(" ／ ")}</span></div>
+    <h3>デス数推移（古い順）</h3><p>${esc(deathTrend)}</p>`
     :'<p class="muted">保存済み試合はまだありません。</p>';
   $("matchList").innerHTML=list.map(m=>`<div class="item"><span><b>${esc(m.rule||"")}</b> ${esc(m.stage||"")} ${esc(m.weapon||"")} ${esc(m.result||"")}
-    <span class="muted">${esc((m.savedAt||"").slice(0,10))} / イベント${(m.events||[]).length}件</span></span>
+    <span class="muted">${esc((m.savedAt||"").slice(0,10))} / イベント${(m.events||[]).length}件${m.duration?` / ${fmt(m.duration)}`:""}</span></span>
     <span><button data-open="${m.id}">開く</button> <button data-del-match="${m.id}">削除</button></span></div>`).join("");
   $("matchList").querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>{
     const m=list.find(x=>x.id==b.dataset.open);if(!m)return;currentId=m.id;
     $("result").value=m.result||"";$("rule").value=m.rule||D.rules[0];$("stage").value=m.stage||D.stages[0];
     $("weapon").value=m.weapon||"";$("countLead").value=m.countLead||"";$("memo").value=m.memo||"";
       for(const id of["kills","deaths","assists","specials","paint","countAlly","countEnemy"])$(id).value=m[id]||"";
+    $("selfSlot").value=m.selfSlot||"";
+    [1,2,3,4].forEach(s=>{$("allyWeapon"+s).value=(m.allyWeapons||[])[s-1]||"";$("enemyWeapon"+s).value=(m.enemyWeapons||[])[s-1]||""});
+    setPersonalStats(m.personalStats);
     events=m.events||[];samples=m.samples||[];renderAll();
     document.querySelector('[data-tab="summary"]').click();
   }));
@@ -258,7 +362,7 @@ function renderMatches(){
 $("exportBtn").addEventListener("click",()=>{
   const data={app:"Splat Log static",exportedAt:new Date().toISOString(),
     matches:store.get("matches",[]),labels:store.get("labels",[]),roles:store.get("roles",{}),
-    rules:store.get("rules",[]),notes:store.get("notes",[])};
+    rules:store.get("rules",[]),notes:store.get("notes",[]),specialCriteria:store.get("specialCriteria",{})};
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
   a.download="splatlog-export.json";a.click();URL.revokeObjectURL(a.href);
@@ -266,7 +370,7 @@ $("exportBtn").addEventListener("click",()=>{
 $("importFile").addEventListener("change",async e=>{
   const f=e.target.files[0];if(!f)return;
   try{const d=JSON.parse(await f.text());
-    for(const k of["matches","labels","roles","rules","notes"])if(d[k]!==undefined)store.set(k,d[k]);
+    for(const k of["matches","labels","roles","rules","notes","specialCriteria"])if(d[k]!==undefined)store.set(k,d[k]);
     renderAll();alert("インポートしました。");
   }catch(err){alert("読み込めませんでした。Splat LogのJSONか確認してください。")}
 });
@@ -304,19 +408,27 @@ function renderRoles(){
 $("roleSearch").addEventListener("input",renderRoles);
 function renderKnowledge(){
   const rules=store.get("rules",[]),notes=store.get("notes",[]);
-  $("ruleList").innerHTML=rules.map((r,i)=>`<div class="item"><span><b>${esc(r.cond)}</b> → ${esc(r.action)}</span><button data-del-rule="${i}">削除</button></div>`).join("")||'<p class="muted">ルールはまだありません。</p>';
-  $("noteList").innerHTML=notes.map((n,i)=>`<div class="item"><span><b>${esc(n.stage)}</b> ${esc(n.text)}</span><button data-del-note="${i}">削除</button></div>`).join("")||'<p class="muted">注意点はまだありません。</p>';
+  $("ruleList").innerHTML=rules.map((r,i)=>`<div class="item"><span><b>${esc(r.cond)}</b> → ${esc(r.action)}${r.note?`（${esc(r.note)}）`:""}
+    <span class="muted">${esc([r.alive,r.rule,r.stage,r.special,r.time].filter(Boolean).join(" / "))}${r.enabled===false?" ／ 無効":""}</span></span>
+    <span><button data-toggle-rule="${i}">${r.enabled===false?"有効化":"無効化"}</button> <button data-del-rule="${i}">削除</button></span></div>`).join("")||'<p class="muted">ルールはまだありません。</p>';
+  $("noteList").innerHTML=notes.map((n,i)=>`<div class="item"><span><b>${esc(n.stage)}</b>${n.rule?` / ${esc(n.rule)}`:""} / ${esc(n.category||"その他")} ${esc(n.text)}</span><button data-del-note="${i}">削除</button></div>`).join("")||'<p class="muted">注意点はまだありません。</p>';
+  $("ruleList").querySelectorAll("[data-toggle-rule]").forEach(b=>b.addEventListener("click",()=>{
+    const l=store.get("rules",[]);const r=l[+b.dataset.toggleRule];r.enabled=r.enabled===false?true:false;store.set("rules",l);renderKnowledge()}));
   $("ruleList").querySelectorAll("[data-del-rule]").forEach(b=>b.addEventListener("click",()=>{const l=store.get("rules",[]);l.splice(+b.dataset.delRule,1);store.set("rules",l);renderKnowledge()}));
   $("noteList").querySelectorAll("[data-del-note]").forEach(b=>b.addEventListener("click",()=>{const l=store.get("notes",[]);l.splice(+b.dataset.delNote,1);store.set("notes",l);renderKnowledge()}));
 }
 $("addRuleBtn").addEventListener("click",()=>{
   if(!$("ruleCond").value.trim()||!$("ruleAction").value.trim())return;
-  const l=store.get("rules",[]);l.push({cond:$("ruleCond").value.trim(),action:$("ruleAction").value.trim()});
-  store.set("rules",l);$("ruleCond").value=$("ruleAction").value="";$("ruleModal").hidden=true;renderKnowledge();
+  const l=store.get("rules",[]);l.push({cond:$("ruleCond").value.trim(),action:$("ruleAction").value.trim(),
+    alive:$("ruleAlive").value,rule:$("ruleRule").value,stage:$("ruleStage").value,
+    special:$("ruleSpecial").value,time:$("ruleTime").value,note:$("ruleNote").value.trim(),
+    enabled:$("ruleEnabled").checked});
+  store.set("rules",l);$("ruleCond").value=$("ruleAction").value=$("ruleNote").value="";$("ruleModal").hidden=true;renderKnowledge();
 });
 $("addNoteBtn").addEventListener("click",()=>{
   if(!$("noteText").value.trim())return;
-  const l=store.get("notes",[]);l.push({stage:$("noteStage").value,text:$("noteText").value.trim()});
+  const l=store.get("notes",[]);l.push({stage:$("noteStage").value,rule:$("noteRule").value,
+    category:$("noteCategory").value,text:$("noteText").value.trim()});
   store.set("notes",l);$("noteText").value="";$("noteModal").hidden=true;renderKnowledge();
 });
 function renderMaster(){
@@ -324,10 +436,57 @@ function renderMaster(){
   const q=$("masterSearch").value.trim();
   const w=D.weapons.filter(x=>!q||x[0].includes(q)).slice(0,40)
     .map(x=>`<div class="item"><span>${esc(x[0])}</span><span class="conf">${esc(roleOf(x[0]))}</span></div>`);
-  const s=D.stages.filter(x=>!q||x.includes(q)).map(x=>`<div class="item"><span>${esc(x)}</span><span class="muted">ステージ</span></div>`);
+  const s=(D.stageDetails||[]).filter(x=>!q||x.name.includes(q)).map(x=>`<div class="item"><span><b>${esc(x.name)}</b>
+    <span class="muted">${esc(x.origin||"")} / ${esc(x.added||"")} / 対応ルール: ${esc((x.rules||[]).join("・")||"限定")}</span><br>${esc(x.structure_note||"")}</span><span class="muted">ステージ</span></div>`);
   $("masterList").innerHTML=[...w,...s].join("")||'<p class="muted">見つかりませんでした。</p>';
 }
 $("masterSearch").addEventListener("input",renderMaster);
+
+// ---- special criteria ----
+function renderSpecialCriteria(){
+  const q=$("specialSearch").value.trim();
+  const crit=store.get("specialCriteria",{});
+  const rows=D.specials.filter(s=>!q||s.includes(q));
+  $("specialList").innerHTML=rows.map(name=>{
+    const v=crit[name]||{};
+    const btns=(field,opts)=>opts.map(o=>`<button data-crit="${esc(name)}|${field}|${o}" class="${v[field]===o?"active":""}">${o}</button>`).join("");
+    return `<div class="roleRow"><span>${esc(name)}</span><span class="btns">抱え落ち ${btns("weight",["重い","普通","軽い"])} ／ 志向 ${btns("style",["早めに切る","味方と合わせる","温存する"])}</span></div>`;
+  }).join("")||'<p class="muted">見つかりませんでした。</p>';
+  $("specialList").querySelectorAll("[data-crit]").forEach(b=>b.addEventListener("click",()=>{
+    const[name,field,val]=b.dataset.crit.split("|");
+    const c=store.get("specialCriteria",{});c[name]=c[name]||{};
+    c[name][field]=c[name][field]===val?"":val;store.set("specialCriteria",c);renderSpecialCriteria();
+  }));
+}
+$("specialSearch").addEventListener("input",renderSpecialCriteria);
+
+// ---- calibration ----
+function renderCalibration(){
+  const count=ty=>events.filter(e=>e.type===ty).length;
+  const rows=[
+    ["自分のデス",count("デス"),$("deaths").value],
+    ["味方デス（全体）",count("味方デス推定"),""],
+    ["敵デス（全体）",count("敵デス推定"),""],
+    ["スペシャル使用",count("スペシャル使用"),$("specials").value],
+    ["キル",count("キル"),$("kills").value],
+  ];
+  const ps=personalStatsData();
+  const psSum=(team,f)=>[1,2,3,4].reduce((sum,s)=>sum+(parseFloat(ps[team+s][f])||0),0);
+  const psEntered=(team,f)=>[1,2,3,4].some(s=>ps[team+s][f]!=="");
+  if(psEntered("ally","deaths"))rows[1][2]=String(psSum("ally","deaths"));
+  if(psEntered("enemy","deaths"))rows[2][2]=String(psSum("enemy","deaths"));
+  const mapOpens=count("マップ開始");
+  const unknown=samples.filter(s=>s.ally===0&&s.enemy===0).length;
+  $("calibrationBody").innerHTML=`
+    ${rows.map(([label,det,actual])=>{
+      const diff=actual===""?null:det-parseFloat(actual);
+      const warn=diff!==null&&diff!==0;
+      return `<div class="item"><span><b>${label}</b></span><span>推定 ${det} ／ リザルト確定値 ${actual===""?"未入力":esc(actual)}${diff!==null?` ／ 差 ${diff>0?"+":""}${diff}`:""}${warn?' <span class="conf">要確認: タイムラインで誤検出・見逃しを修正してください</span>':""}</span></div>`;
+    }).join("")}
+    <div class="item"><span><b>マップを開いた回数（手入力イベント）</b></span><span>${mapOpens}回</span></div>
+    <div class="item"><span><b>不明区間サンプル</b></span><span>${unknown}件 / ${samples.length}件</span></div>
+    <p class="muted">個人別成績を入力すると、味方・敵デスの合計が校正に使われます。推定と確定値は分けて扱います。</p>`;
+}
 
 // ---- feedback ----
 const FB_FEATURES=["デス推定（味方・敵）","スペシャル使用候補","戦況推定","タイムライン表示","サマリーの分かりやすさ","操作全般"];
@@ -435,5 +594,5 @@ function renderMatchSummary(){
   const parts=[$("rule").value,$("stage").value,$("weapon").value.trim(),$("result").value].filter(Boolean);
   $("matchInfoSummary").textContent=parts.length?parts.join(" / "):"未入力（任意です）";
 }
-function renderAll(){renderSummary();renderEvents();renderMatches();renderLabels();renderRoles();renderKnowledge();renderMaster();renderFeedback();renderMatchSummary()}
+function renderAll(){renderSummary();renderEvents();renderMatches();renderLabels();renderRoles();renderSpecialCriteria();renderKnowledge();renderMaster();renderCalibration();renderFeedback();renderMatchSummary()}
 renderAll();
