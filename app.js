@@ -541,7 +541,7 @@ const ROLES=["前衛","前中衛","中衛","後衛"];
 function renderRoles(){
   const q=$("roleSearch").value.trim();
   const rows=D.weapons.filter(w=>!q||w[0].includes(q)).slice(0,80);
-  $("roleList").innerHTML=rows.map(w=>`<div class="roleRow"><span>${esc(w[0])}</span><span class="btns">${
+  $("roleList").innerHTML=rows.map(w=>`<div class="roleRow"><span><b>${esc(w[0])}</b> <span class="muted">${esc(w[2]||"")} / ${esc(w[4]||"")} / ${esc(w[5]||"")}</span></span><span class="btns">${
     ROLES.map(r=>`<button data-role="${esc(w[0])}|${r}" class="${roleOf(w[0])===r?"active":""}">${r}</button>`).join("")}</span></div>`).join("")
     +(D.weapons.filter(w=>!q||w[0].includes(q)).length>80?'<p class="muted">検索で絞り込んでください（80件まで表示）。</p>':"");
   $("roleList").querySelectorAll("[data-role]").forEach(b=>b.addEventListener("click",()=>{
@@ -576,8 +576,10 @@ $("addNoteBtn").addEventListener("click",()=>{
 function renderMaster(){
   $("masterInfo").textContent=`ブキ ${D.weapons.length}件（役割タグ初期値つき）／ステージ ${D.stages.length}件／スペシャル ${D.specials.length}件`;
   const q=$("masterSearch").value.trim();
-  const w=D.weapons.filter(x=>!q||x[0].includes(q)).slice(0,40)
-    .map(x=>`<div class="item"><span>${esc(x[0])}</span><span class="conf">${esc(roleOf(x[0]))}</span></div>`);
+  const w=D.weapons.filter(x=>!q||x.join(" ").includes(q)).slice(0,80)
+    .map(x=>`<div class="item"><span><b>${esc(x[0])}</b>
+      <span class="muted">${esc(x[2]||"")} / 無印: ${esc(x[3]||"")} / サブ: ${esc(x[4]||"")} / スペシャル: ${esc(x[5]||"")}</span></span>
+      <span class="conf">${esc(roleOf(x[0]))}</span></div>`);
   const s=(D.stageDetails||[]).filter(x=>!q||x.name.includes(q)).map(x=>`<div class="item"><span><b>${esc(x.name)}</b>
     <span class="muted">${esc(x.origin||"")} / ${esc(x.added||"")} / 対応ルール: ${esc((x.rules||[]).join("・")||"限定")}</span><br>${esc(x.structure_note||"")}</span><span class="muted">ステージ</span></div>`);
   $("masterList").innerHTML=[...w,...s].join("")||'<p class="muted">見つかりませんでした。</p>';
