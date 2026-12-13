@@ -8,7 +8,7 @@ const store={
 let events=[];           // {t,type,conf,basis,manual}
 let samples=[];          // {t,ally,enemy,special} alive counts + gauge ratio
 let currentId=null;
-const EVENT_TYPES=["キル","デス","復帰","スペシャル使用","SP満タン","味方デス推定","敵デス推定","マップ開始","マップ終了","メモ"];
+const EVENT_TYPES=["キル","デス","復帰","スペシャル使用","スペシャル使用候補","SP満タン","味方デス推定","敵デス推定","マップ開始","マップ終了","メモ"];
 const fmt=t=>{t=Math.max(0,Math.round(t));return Math.floor(t/60)+":"+String(t%60).padStart(2,"0")};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
@@ -69,66 +69,207 @@ drop.addEventListener("drop",e=>loadFile(e.dataTransfer.files[0]));
 // ---- analysis ----
 // HUD coordinates are 1280x720 based, from prior validation:
 // ally icon centers x=372/437/502/567, enemy x=712/777/842/907, y=24..58.
-const ALLY_X=[372,437,502,567],ENEMY_X=[712,777,842,907];
+const CENTERS_X=[372,437,502,567,712,777,842,907];
 function seek(t){return new Promise((res,rej)=>{const to=setTimeout(()=>res(),3000);
   video.addEventListener("seeked",function h(){clearTimeout(to);video.removeEventListener("seeked",h);res()});
   video.currentTime=t;})}
-function regionScore(ctx,W,H,x,y,w,h,mode){
-  const sx=W/1280,sy=H/720;
-  const img=ctx.getImageData(Math.max(0,x*sx),Math.max(0,y*sy),Math.max(1,w*sx),Math.max(1,h*sy)).data;
-  let hit=0,n=0;
-  for(let i=0;i<img.length;i+=16){const r=img[i],g=img[i+1],b=img[i+2];n++;
-    if(mode==="yellow"){if(r>170&&g>140&&b<130)hit++}
-    else{const mx=Math.max(r,g,b),mn=Math.min(r,g,b);if(mx>90&&(mx-mn)>55)hit++}}
-  return n?hit/n:0;
+// v2 detection (ported from validated hosted version):
+// slot signal = triangle-mask gray+0.3*dark, averaged with top-half mask,
+// baseline = median at Go+0.5..6s, hi/lo hysteresis + 3-sample sustain,
+// map freeze + all-slot freeze, Finish exclusion via segment detection.
+// Segment detection: timer-box dark ratio HUD presence, gaps merged,
+// start refined by last >=2s HUD absence in first 40s. Go = start+3s.
+const TRI_MASKS=CENTERS_X.map(cx=>{
+  const tri=[],top=[];
+  for(let y=24;y<59;y++){
+    const hw=6+(y-24)*(20/34);
+    for(let x=Math.round(cx-hw);x<=Math.round(cx+hw);x++){
+      tri.push(y*1280+x); if(y<40)top.push(y*1280+x);
+    }
+  }
+  return{tri,top};
+});
+const MAP_CIRCLE=[];
+for(let y=0;y<110;y++)for(let x=0;x<1280;x++)
+  if((x-45)**2+(y-60)**2<38**2)MAP_CIRCLE.push(y*1280+x);
+const SP_RING=[];
+for(let y=0;y<160;y++)for(let x=1100;x<1280;x++){
+  const d2=(x-1188)**2+(y-80)**2;
+  if(d2>=34**2&&d2<=58**2)SP_RING.push(y*1280+x);
+}
+function frameFeatures(ctx){
+  const img=ctx.getImageData(0,0,1280,720).data;
+  const n=1280*720;
+  const gray=new Float32Array(n),dark=new Float32Array(n),sat=new Float32Array(n);
+  for(let i=0;i<n;i++){
+    const r=img[i*4],g=img[i*4+1],b=img[i*4+2];
+    const mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+    const s=mx>0?(mx-mn)/mx:0;
+    sat[i]=s;
+    gray[i]=(mx>=80&&mx<=190&&s<0.25)?1:0;
+    dark[i]=mx<60?1:0;
+  }
+  const mean=(arr,idx)=>{let sum=0;for(const i of idx)sum+=arr[i];return sum/idx.length};
+  const slots=TRI_MASKS.map(m=>({
+    gray:mean(gray,m.tri),dark:mean(dark,m.tri),sat:mean(sat,m.tri),
+    topGray:mean(gray,m.top),topDark:mean(dark,m.top)
+  }));
+  let mapBlack=0,mapWhite=0;
+  for(const i of MAP_CIRCLE){
+    const r=img[i*4],g=img[i*4+1],b=img[i*4+2];
+    if(Math.max(r,g,b)<40)mapBlack++;
+    if(Math.min(r,g,b)>180&&sat[i]<0.2)mapWhite++;
+  }
+  let timerDark=0,timerN=0;
+  for(let y=10;y<55;y++)for(let x=580;x<700;x++){timerN++;if(dark[y*1280+x])timerDark++}
+  let spY=0,spW=0,spD=0;
+  for(const i of SP_RING){
+    const r=img[i*4],g=img[i*4+1],b=img[i*4+2];
+    if(r>170&&g>140&&b<130)spY++;
+    if(Math.min(r,g,b)>180&&sat[i]<0.2)spW++;
+    if(Math.max(r,g,b)<60)spD++;
+  }
+  return{slots,mapBlack:mapBlack/MAP_CIRCLE.length,mapWhite:mapWhite/MAP_CIRCLE.length,
+    timerDark:timerDark/timerN,
+    sp:{y:spY/SP_RING.length,w:spW/SP_RING.length,d:spD/SP_RING.length}};
+}
+function detectSegments(rows){
+  const hud=rows.map(r=>r.timerDark>0.15&&r.timerDark<0.85);
+  const segs=[];let start=null,last=null;
+  for(let i=0;i<rows.length;i++){
+    if(hud[i]){if(start===null)start=i;last=i}
+    else if(start!==null&&i-last>8){segs.push([start,last]);start=null}
+  }
+  if(start!==null)segs.push([start,last]);
+  const out=[];
+  for(const[a,b]of segs){
+    if(rows[b].t-rows[a].t<45)continue;
+    let run=0,newA=a;
+    for(let i=a;i<Math.min(b,a+80);i++){
+      if(!hud[i]){run++;if(run>=4)newA=i+1}else run=0;
+    }
+    out.push({start:rows[newA].t,end:rows[b].t,go:rows[newA].t+3,finish:rows[b].t});
+  }
+  return out;
+}
+const median=arr=>{const s=[...arr].sort((x,y)=>x-y);return s.length?s[Math.floor(s.length/2)]:0};
+function analyzeSegment(rows,seg,segIndex){
+  const segRows=rows.filter(r=>r.t>=seg.go-0.5&&r.t<=seg.finish);
+  const baseRows=rows.filter(r=>r.t>=seg.go+0.5&&r.t<=seg.go+6);
+  if(!segRows.length||!baseRows.length)return{events:[],samples:[]};
+  const base=[];
+  for(let sl=0;sl<8;sl++)base.push({
+    gray:median(baseRows.map(r=>r.slots[sl].gray)),
+    dark:median(baseRows.map(r=>r.slots[sl].dark)),
+    sat:median(baseRows.map(r=>r.slots[sl].sat)),
+    topGray:median(baseRows.map(r=>r.slots[sl].topGray)),
+    topDark:median(baseRows.map(r=>r.slots[sl].topDark))
+  });
+  const signals=segRows.map(r=>r.slots.map((s,sl)=>{
+    const tri=(s.gray-base[sl].gray)+0.3*(s.dark-base[sl].dark);
+    const top=(s.topGray-base[sl].topGray)+0.3*(s.topDark-base[sl].topDark);
+    return(tri+top)/2;
+  }));
+  const sens=parseFloat($("sensitivity").value)/100;
+  const deaths=[[],[],[],[],[],[],[],[]],resp=[[],[],[],[],[],[],[],[]];
+  const aliveState=segRows.map(()=>Array(8).fill(true));
+  for(let sl=0;sl<8;sl++){
+    const hi=Math.min(0.32,Math.max(0.15,0.32-0.05*Math.max(base[sl].sat-0.5,0)))/sens;
+    const lo=0.08/sens;
+    let cur="alive",rs=null,rst=null,rl=0;
+    for(let k=0;k<segRows.length;k++){
+      aliveState[k][sl]=cur==="alive";
+      const r=segRows[k];
+      const frozen=(r.mapBlack>0.55&&r.mapWhite>0.03)||median(signals[k])>0.35;
+      if(frozen)continue;
+      const v=signals[k][sl];
+      const st=v>hi?"dead":(v<lo?"alive":null);
+      if(st===null)continue;
+      if(st===rs)rl++;else{rs=st;rst=r.t;rl=1}
+      if(rl===3&&rs!==cur){
+        (rs==="dead"?deaths:resp)[sl].push(rst);cur=rs;
+      }
+    }
+  }
+  const ev=[];
+  const segLabel=segIndex>0?`試合${segIndex+1} `:"";
+  deaths.forEach((list,sl)=>list.forEach(t=>ev.push({t,
+    type:sl<4?"味方デス推定":"敵デス推定",slot:(sl%4)+1,conf:"中",
+    basis:`${segLabel}イカランプ三角信号 スロット${(sl%4)+1}（v2推定）`})));
+  resp.forEach((list,sl)=>{if(sl<4)list.forEach(t=>ev.push({t,type:"復帰",slot:sl+1,
+    conf:"中",basis:`${segLabel}イカランプ三角信号 スロット${sl+1}（v2推定）`}))});
+  // special v2: white interval + discharge + start guard + B candidate
+  const allyDeathTimes=deaths.slice(0,4).flat().sort((x,y)=>x-y);
+  let whiteStart=null,lastYellowHigh=null,yellowFullSince=null;
+  for(let i=0;i<segRows.length;i++){
+    const r=segRows[i],{y,w,d}=r.sp;
+    if(y>=0.20)lastYellowHigh=r.t;
+    const mapflag=r.mapBlack>0.55&&r.mapWhite>0.03;
+    if(y>=0.30&&y<=0.45&&!mapflag){
+      if(yellowFullSince===null)yellowFullSince=r.t;
+    }else if(y<0.28){
+      if(yellowFullSince!==null&&r.t-yellowFullSince>=0.5&&whiteStart===null){
+        const nxt=segRows.slice(i,i+6);
+        if(nxt.some(x=>x.sp.d>=0.75&&x.sp.y<0.15))
+          ev.push({t:r.t,type:"スペシャル使用",conf:"中",basis:`${segLabel}黄色満タンからの排出（v2推定）`});
+      }
+      yellowFullSince=null;
+    }
+    if(whiteStart===null&&w>=0.12&&!mapflag){
+      if(lastYellowHigh!==null&&r.t-lastYellowHigh<=60){
+        whiteStart=r.t;
+        ev.push({t:r.t,type:"SP満タン",conf:"中",basis:`${segLabel}ゲージ白色化（v2推定）`});
+      }
+    }else if(whiteStart!==null&&w<0.08&&!mapflag){
+      const whiteDur=r.t-whiteStart;
+      const bCandidate=whiteDur<5&&allyDeathTimes.some(dt=>dt>=whiteStart&&dt<=whiteStart+5);
+      const nxt=segRows.slice(i,i+6);
+      let discharged=nxt.some(x=>x.sp.d>=0.75&&x.sp.y<0.15);
+      if(!discharged&&!bCandidate){
+        const win=segRows.slice(i,i+21);
+        if(win.length&&Math.max(...win.slice(0,3).map(x=>x.sp.y))>=0.28
+           &&Math.min(...win.map(x=>x.sp.y))<=0.12)discharged=true;
+      }
+      if(discharged)ev.push({t:r.t,type:"スペシャル使用",conf:"中",basis:`${segLabel}白色区間終了後の排出確認（v2推定）`});
+      else if(bCandidate)ev.push({t:whiteStart,type:"スペシャル使用候補",conf:"低",
+        basis:`${segLabel}満タン直後のデス。発動直後デス候補（要確認）`});
+      whiteStart=null;
+    }
+  }
+  const samplesOut=segRows.map((r,k)=>({t:r.t,
+    ally:aliveState[k].slice(0,4).filter(Boolean).length,
+    enemy:aliveState[k].slice(4).filter(Boolean).length,
+    allySlots:aliveState[k].slice(0,4),enemySlots:aliveState[k].slice(4),
+    special:r.sp.y}));
+  return{events:ev,samples:samplesOut};
 }
 $("analyzeBtn").addEventListener("click",async()=>{
   if(!video.src){$("status").textContent="先に動画を読み込んでください。サンプルでも操作を確認できます。";return}
   if(!isFinite(video.duration)||video.duration<=0){$("status").textContent="動画の長さを取得できませんでした。再生できるか確認してください。";return}
-  const step=parseFloat($("interval").value),dur=video.duration;
-  const canvas=document.createElement("canvas");canvas.width=640;canvas.height=360;
+  const step=Math.min(parseFloat($("interval").value),0.5),dur=video.duration;
+  const canvas=document.createElement("canvas");canvas.width=1280;canvas.height=720;
   const ctx=canvas.getContext("2d",{willReadFrequently:true});
-  const raw=[];$("progress").hidden=false;$("analyzeBtn").disabled=true;
+  const rows=[];$("progress").hidden=false;$("analyzeBtn").disabled=true;
   try{
     for(let t=0;t<=dur;t+=step){
       await seek(Math.min(t,dur-0.05));
-      ctx.drawImage(video,0,0,640,360);
-      raw.push({t,
-        ally:ALLY_X.map(x=>regionScore(ctx,640,360,x-24,20,48,42,"color")),
-        enemy:ENEMY_X.map(x=>regionScore(ctx,640,360,x-24,20,48,42,"color")),
-        special:regionScore(ctx,640,360,1160,0,120,110,"yellow")});
+      ctx.drawImage(video,0,0,1280,720);
+      const f=frameFeatures(ctx);f.t=t;rows.push(f);
       $("progress").value=t/dur;$("status").textContent=`解析中… ${fmt(t)} / ${fmt(dur)}`;
     }
   }finally{$("progress").hidden=true;$("analyzeBtn").disabled=false}
-  // baseline per slot = 90th percentile; alive if score keeps >45% of baseline
-  const base=arr=>{const s=[...arr].sort((a,b)=>a-b);return s[Math.floor(s.length*0.9)]||0};
-  const ab=ALLY_X.map((_,i)=>base(raw.map(r=>r.ally[i]))),eb=ENEMY_X.map((_,i)=>base(raw.map(r=>r.enemy[i])));
-  const sens=parseFloat($("sensitivity").value)/100;
-  const alive=(v,b)=>b>0.03&&v>(0.45/sens)*b;
-  samples=raw.map(r=>({t:r.t,
-    ally:r.ally.filter((v,i)=>alive(v,ab[i])).length,
-    enemy:r.enemy.filter((v,i)=>alive(v,eb[i])).length,
-    allySlots:r.ally.map((v,i)=>alive(v,ab[i])),enemySlots:r.enemy.map((v,i)=>alive(v,eb[i])),
-    special:r.special}));
-  events=[];
-  const slotEvents=(key,type)=>{
-    for(let i=1;i<samples.length;i++)for(let s=0;s<4;s++){
-      const prev=samples[i-1][key][s],now=samples[i][key][s];
-      const next=samples[i+1]?samples[i+1][key][s]:now;
-      if(prev&&!now&&!next)events.push({t:samples[i].t,type,slot:s+1,conf:"低〜中",basis:`上部アイコン スロット${s+1} の色低下（推定）`});
-      if(!prev&&now&&next&&type==="味方デス推定")events.push({t:samples[i].t,type:"復帰",slot:s+1,conf:"低〜中",basis:`味方スロット${s+1} の色回復（推定）`});
-    }};
-  slotEvents("allySlots","味方デス推定");slotEvents("enemySlots","敵デス推定");
-  // special: full = yellow ratio high; use = sharp drop after accumulation (guard against start flash)
-  let fullSince=null;
-  for(let i=1;i<samples.length;i++){
-    const p=samples[i-1].special,c=samples[i].special;
-    if(c>0.15&&fullSince===null){fullSince=samples[i].t;events.push({t:samples[i].t,type:"SP満タン",conf:"中",basis:`ゲージ黄色率 ${c.toFixed(2)}`})}
-    if(fullSince!==null&&p>0.15&&c<0.05){events.push({t:samples[i].t,type:"スペシャル使用",conf:"中",basis:`黄色率 ${p.toFixed(2)}→${c.toFixed(2)} の急落`});fullSince=null}
-    if(c<0.05&&fullSince!==null&&samples[i].t-fullSince>20)fullSince=null;
+  const segs=detectSegments(rows);
+  events=[];samples=[];
+  if(!segs.length){
+    $("status").textContent="試合区間を検出できませんでした。HUDが映っている通常プレイ映像か確認してください。";
+    renderAll();return;
   }
+  segs.forEach((seg,i)=>{
+    const res=analyzeSegment(rows,seg,i);
+    events.push(...res.events);samples.push(...res.samples);
+  });
   events.sort((a,b)=>a.t-b.t);
-  $("status").textContent=`解析完了: 候補 ${events.length} 件（推定）。サマリーとタイムラインで確認・修正できます。`;
+  $("status").textContent=`解析完了: 試合区間 ${segs.length}件（${segs.map(s=>fmt(s.go)+"〜"+fmt(s.finish)).join("、")}）、候補 ${events.length} 件（v2推定）。サマリーとタイムラインで確認・修正できます。`;
   renderAll();
 });
 
@@ -200,7 +341,8 @@ function renderSummary(){
       <div class="stat"><b>${count("味方デス推定")}</b>味方デス推定（全体）</div>
       <div class="stat"><b>${count("敵デス推定")}</b>敵デス推定（全体）</div>
       <div class="stat"><b>${count("復帰")}</b>復帰推定</div>
-      <div class="stat"><b>${count("スペシャル使用")}</b>スペシャル使用候補</div>
+      <div class="stat"><b>${count("スペシャル使用")}</b>スペシャル使用（推定）</div>
+      <div class="stat"><b>${count("スペシャル使用候補")}</b>スペシャル使用候補（要確認）</div>
       <div class="stat"><b>${count("SP満タン")}</b>SP満タン到達候補</div>
       <div class="stat"><b>${avg===null?"—":avg.toFixed(0)+"%"}</b>戦況推定の平均</div>
       <div class="stat"><b>${adv===null?"—":adv+"%"}</b>人数有利だった時間割合（推定）</div>
@@ -511,7 +653,7 @@ function feedbackData(){
     match:{result:$("result").value,rule:$("rule").value,stage:$("stage").value,
       weapon:$("weapon").value.trim(),mode:$("mode").value},
     detected:{selfDeaths:count("デス"),allyDeaths:count("味方デス推定"),
-      enemyDeaths:count("敵デス推定"),specialUses:count("スペシャル使用"),events:events.length},
+      enemyDeaths:count("敵デス推定"),specialUses:count("スペシャル使用")+count("スペシャル使用候補"),events:events.length},
     actual:{selfDeaths:$("fbActualDeaths").value,allyDeaths:$("fbActualAllyDeaths").value,
       enemyDeaths:$("fbActualEnemyDeaths").value,specialUses:$("fbActualSpecials").value},
     features,
