@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Splat Log — スプラトゥーン3映像解析（非公式）</title>
 <meta name="description" content="動画を送信せず、ブラウザ内でスプラトゥーン3の試合映像を解析する非公式ツール。">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <header>
@@ -32,18 +32,6 @@
       <h2>動画</h2>
       <div id="drop">動画をドラッグ＆ドロップ<br><small>MP4 / WebM、自分視点・16:9・720p以上推奨。動画はこの端末の外へ出ません。</small></div>
       <input type="file" id="file" accept="video/mp4,video/webm,video/*">
-      <div class="row">
-        <button id="driveBtn">Google Driveから選ぶ</button>
-      </div>
-      <details id="driveSettings">
-        <summary>Drive連携の設定（管理者用）</summary>
-        <p class="muted">Google Cloudで作成したOAuthクライアントIDとAPIキーを入れると、このブラウザでDrive選択が使えます。全利用者向けに有効化する場合は、サイト側の設定に埋め込みます。クライアントIDとAPIキーは公開前提の識別子で、利用者の動画やDriveの中身がサイト側へ送られることはありません。</p>
-        <div class="form">
-          <label>OAuthクライアントID <input id="driveClientId" placeholder="xxxx.apps.googleusercontent.com"></label>
-          <label>APIキー <input id="driveApiKey" placeholder="AIza..."></label>
-        </div>
-        <div class="row"><button id="driveConfigSave">設定を保存</button></div>
-      </details>
       <video id="video" controls playsinline></video>
       <div class="row">
         <label>入力モード
@@ -168,7 +156,7 @@
   <p>Splat Logは非公式ツールであり、任天堂とは関係ありません。自動検出は推定です。確定値として扱う前に、タイムラインで場面を確認してください。</p>
   <p>保存されるのは試合メタデータ・イベント・入力内容のみで、このブラウザ内（localStorage）に保存されます。動画は送信・保存されません。</p>
 </footer>
-<script src="data.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="data.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

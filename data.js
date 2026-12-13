@@ -1,8 +1,5 @@
 // Splat Log static data. Weapon role tags: initial values entered by the project owner (173 weapons).
 window.SPLAT_DATA = {
-// Google Drive picker config (public identifiers; restrict the API key by HTTP referrer
-// and the OAuth client by authorized JavaScript origin in Google Cloud Console).
-drive:{clientId:"",apiKey:""},
 stages:["ユノハナ大渓谷","ゴンズイ地区","ヤガラ市場","マテガイ放水路","ナメロウ金属","マサバ海峡大橋","キンメダイ美術館","マヒマヒリゾート＆スパ","海女美術大学","チョウザメ造船","ザトウマーケット","スメーシーワールド","クサヤ温泉","ヒラメが丘団地","ナンプラー遺跡","マンタマリア号","タラポートショッピングパーク","コンブトラック","タカアシ経済特区","オヒョウ海運","バイガイ亭","ネギトロ炭鉱","カジキ空港","リュウグウターミナル","デカライン高架下","グランドバンカラアリーナ"],
 rules:["ナワバリバトル","ガチエリア","ガチヤグラ","ガチホコバトル","ガチアサリ"],
 specials:["ウルトラショット","グレートバリア","ショクワンダー","マルチミサイル","アメフラシ","ナイスダマ","ホップソナー","キューインキ","メガホンレーザー5.1ch","ジェットパック","ウルトラハンコ","カニタンク","サメライド","トリプルトルネード","エナジースタンド","デコイチラシ","テイオウイカ","スミナガシート","ウルトラチャクチ"],
