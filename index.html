@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Splat Log — スプラトゥーン3映像解析（非公式）</title>
 <meta name="description" content="動画を送信せず、ブラウザ内でスプラトゥーン3の試合映像を解析する非公式ツール。">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <header>
@@ -184,6 +184,13 @@
       <label>ステージ <select id="stage"></select></label>
       <label>自分のブキ <input id="weapon" list="weaponList" placeholder="ブキ名で検索"><datalist id="weaponList"></datalist></label>
       <label>カウントリード（味方−敵、任意） <input id="countLead" type="number" step="1" placeholder="例: 12"></label>
+      <label>キル数（リザルト、任意） <input id="kills" type="number" min="0"></label>
+      <label>デス数（リザルト、任意） <input id="deaths" type="number" min="0"></label>
+      <label>アシスト数（リザルト、任意） <input id="assists" type="number" min="0"></label>
+      <label>スペシャル回数（リザルト、任意） <input id="specials" type="number" min="0"></label>
+      <label>塗りポイント（リザルト、任意） <input id="paint" type="number" min="0"></label>
+      <label>カウント（味方、任意） <input id="countAlly" type="number" min="0"></label>
+      <label>カウント（敵、任意） <input id="countEnemy" type="number" min="0"></label>
       <label>メモ <textarea id="memo" rows="3"></textarea></label>
     </div>
     <p id="weaponInfo" class="muted"></p>
@@ -299,7 +306,7 @@
   </div>
 </div>
 
-<script src="data.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="data.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

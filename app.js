@@ -94,8 +94,8 @@ $("analyzeBtn").addEventListener("click",async()=>{
     for(let i=1;i<samples.length;i++)for(let s=0;s<4;s++){
       const prev=samples[i-1][key][s],now=samples[i][key][s];
       const next=samples[i+1]?samples[i+1][key][s]:now;
-      if(prev&&!now&&!next)events.push({t:samples[i].t,type,conf:"低〜中",basis:`上部アイコン スロット${s+1} の色低下（推定）`});
-      if(!prev&&now&&next&&type==="味方デス推定")events.push({t:samples[i].t,type:"復帰",conf:"低〜中",basis:`味方スロット${s+1} の色回復（推定）`});
+      if(prev&&!now&&!next)events.push({t:samples[i].t,type,slot:s+1,conf:"低〜中",basis:`上部アイコン スロット${s+1} の色低下（推定）`});
+      if(!prev&&now&&next&&type==="味方デス推定")events.push({t:samples[i].t,type:"復帰",slot:s+1,conf:"低〜中",basis:`味方スロット${s+1} の色回復（推定）`});
     }};
   slotEvents("allySlots","味方デス推定");slotEvents("enemySlots","敵デス推定");
   // special: full = yellow ratio high; use = sharp drop after accumulation (guard against start flash)
@@ -118,7 +118,7 @@ $("sampleBtn").addEventListener("click",()=>{
   const enemySeq=[4,3,3,2,2,3,3,2,2,3,4,4,3,2,1,2,3,3,2,2];
   for(let i=0;i<20;i++)samples.push({t:i*15,ally:allySeq[i],enemy:enemySeq[i],special:i===7?0.3:i===8?0.02:0.08});
   events=[
-    {t:45,type:"味方デス推定",conf:"サンプル",basis:"サンプルデータ"},
+    {t:45,type:"味方デス推定",slot:2,conf:"サンプル",basis:"サンプルデータ"},
     {t:75,type:"デス",conf:"サンプル",basis:"サンプルデータ"},
     {t:90,type:"復帰",conf:"サンプル",basis:"サンプルデータ"},
     {t:105,type:"SP満タン",conf:"サンプル",basis:"サンプルデータ"},
@@ -166,14 +166,30 @@ function renderSummary(){
   if(count("SP満タン")>count("スペシャル使用")) tips.push("満タンのまま終わった区間があります。抱え落ちかどうか、タイムラインで確認しましょう。");
   if(count("味方デス推定")>count("敵デス推定")) tips.push("味方デス推定が敵より多い試合です。人数不利の場面を場面ラベルに残すと振り返りやすくなります。");
   if(!tips.length)tips.push("目立つ偏りは検出されませんでした。転換点だと思う場面にラベルを付けてみてください。");
+  const slotCount=(type,s)=>events.filter(e=>e.type===type&&e.slot===s).length;
+  const slotRow=(label,type)=>`<div class="item"><span><b>${label}</b></span><span>${[1,2,3,4].map(s=>`スロット${s}: ${slotCount(type,s)}`).join(" ／ ")} ／ 合計 ${count(type)}</span></div>`;
+  const adv=samples.length?Math.round(samples.filter(s=>s.ally>s.enemy).length/samples.length*100):null;
+  const dis=samples.length?Math.round(samples.filter(s=>s.ally<s.enemy).length/samples.length*100):null;
+  const resultVals=[["キル数","kills"],["デス数","deaths"],["アシスト数","assists"],["スペシャル回数","specials"],["塗りポイント","paint"],["カウント（味方）","countAlly"],["カウント（敵）","countEnemy"]]
+    .filter(([,id])=>$(id).value!=="").map(([label,id])=>`${label} ${esc($(id).value)}`).join(" ／ ");
   el.innerHTML=`
     <div class="stats">
       <div class="stat"><b>${count("デス")}</b>自分のデス（手入力・修正分）</div>
-      <div class="stat"><b>${count("味方デス推定")}</b>味方デス推定</div>
-      <div class="stat"><b>${count("敵デス推定")}</b>敵デス推定</div>
+      <div class="stat"><b>${count("キル")}</b>キル（手入力分）</div>
+      <div class="stat"><b>${count("味方デス推定")}</b>味方デス推定（全体）</div>
+      <div class="stat"><b>${count("敵デス推定")}</b>敵デス推定（全体）</div>
+      <div class="stat"><b>${count("復帰")}</b>復帰推定</div>
       <div class="stat"><b>${count("スペシャル使用")}</b>スペシャル使用候補</div>
+      <div class="stat"><b>${count("SP満タン")}</b>SP満タン到達候補</div>
       <div class="stat"><b>${avg===null?"—":avg.toFixed(0)+"%"}</b>戦況推定の平均</div>
+      <div class="stat"><b>${adv===null?"—":adv+"%"}</b>人数有利だった時間割合（推定）</div>
+      <div class="stat"><b>${dis===null?"—":dis+"%"}</b>人数不利だった時間割合（推定）</div>
     </div>
+    <h3>個人別デス推定（スロット別）</h3>
+    ${slotRow("味方","味方デス推定")}
+    ${slotRow("敵","敵デス推定")}
+    <p class="muted">スロットは上部アイコンの左からの位置です。個人の特定はしていません。</p>
+    ${resultVals?`<h3>リザルト確定値（手入力）</h3><p>${resultVals}</p>`:""}
     ${chart}
     <h3>改善ポイント候補</h3><ul>${tips.map(t=>`<li>${esc(t)}</li>`).join("")}</ul>
     <p class="muted">推定と確定は分けて表示しています。リザルトの確定値は静的版では手入力のみです。</p>`;
@@ -208,7 +224,7 @@ function renderEvents(){
 // ---- matches ----
 function matchData(){return{id:currentId||Date.now(),savedAt:new Date().toISOString(),
   result:$("result").value,rule:$("rule").value,stage:$("stage").value,weapon:$("weapon").value.trim(),
-  countLead:$("countLead").value,memo:$("memo").value,mode:$("mode").value,events,samples}}
+  countLead:$("countLead").value,kills:$("kills").value,deaths:$("deaths").value,assists:$("assists").value,specials:$("specials").value,paint:$("paint").value,countAlly:$("countAlly").value,countEnemy:$("countEnemy").value,memo:$("memo").value,mode:$("mode").value,events,samples}}
 $("saveBtn").addEventListener("click",()=>{
   const list=store.get("matches",[]);const m=matchData();currentId=m.id;
   const i=list.findIndex(x=>x.id===m.id);if(i>=0)list[i]=m;else list.unshift(m);
@@ -231,6 +247,7 @@ function renderMatches(){
     const m=list.find(x=>x.id==b.dataset.open);if(!m)return;currentId=m.id;
     $("result").value=m.result||"";$("rule").value=m.rule||D.rules[0];$("stage").value=m.stage||D.stages[0];
     $("weapon").value=m.weapon||"";$("countLead").value=m.countLead||"";$("memo").value=m.memo||"";
+      for(const id of["kills","deaths","assists","specials","paint","countAlly","countEnemy"])$(id).value=m[id]||"";
     events=m.events||[];samples=m.samples||[];renderAll();
     document.querySelector('[data-tab="summary"]').click();
   }));
