@@ -133,27 +133,27 @@ function frameFeatures(ctx){
     timerDark:timerDark/timerN,
     sp:{y:spY/SP_RING.length,w:spW/SP_RING.length,d:spD/SP_RING.length}};
 }
-function detectSegments(rows){
+function detectSegments(rows,step){
   const hud=rows.map(r=>r.timerDark>0.15&&r.timerDark<0.85);
   const segs=[];let start=null,last=null;
   for(let i=0;i<rows.length;i++){
     if(hud[i]){if(start===null)start=i;last=i}
-    else if(start!==null&&i-last>8){segs.push([start,last]);start=null}
+    else if(start!==null&&i-last>Math.round(4/step)){segs.push([start,last]);start=null}
   }
   if(start!==null)segs.push([start,last]);
   const out=[];
   for(const[a,b]of segs){
     if(rows[b].t-rows[a].t<45)continue;
     let run=0,newA=a;
-    for(let i=a;i<Math.min(b,a+80);i++){
-      if(!hud[i]){run++;if(run>=4)newA=i+1}else run=0;
+    for(let i=a;i<Math.min(b,a+Math.round(40/step));i++){
+      if(!hud[i]){run++;if(run>=Math.round(2/step))newA=i+1}else run=0;
     }
     out.push({start:rows[newA].t,end:rows[b].t,go:rows[newA].t+3,finish:rows[b].t});
   }
   return out;
 }
 const median=arr=>{const s=[...arr].sort((x,y)=>x-y);return s.length?s[Math.floor(s.length/2)]:0};
-function analyzeSegment(rows,seg,segIndex){
+function analyzeSegment(rows,seg,segIndex,step){
   const segRows=rows.filter(r=>r.t>=seg.go-0.5&&r.t<=seg.finish);
   const baseRows=rows.filter(r=>r.t>=seg.go+0.5&&r.t<=seg.go+6);
   if(!segRows.length||!baseRows.length)return{events:[],samples:[]};
@@ -186,7 +186,7 @@ function analyzeSegment(rows,seg,segIndex){
       const st=v>hi?"dead":(v<lo?"alive":null);
       if(st===null)continue;
       if(st===rs)rl++;else{rs=st;rst=r.t;rl=1}
-      if(rl===3&&rs!==cur){
+      if(rl===Math.max(1,Math.round(1.5/step))&&rs!==cur){
         (rs==="dead"?deaths:resp)[sl].push(rst);cur=rs;
       }
     }
@@ -209,7 +209,7 @@ function analyzeSegment(rows,seg,segIndex){
       if(yellowFullSince===null)yellowFullSince=r.t;
     }else if(y<0.28){
       if(yellowFullSince!==null&&r.t-yellowFullSince>=0.5&&whiteStart===null){
-        const nxt=segRows.slice(i,i+6);
+        const nxt=segRows.slice(i,i+Math.round(2.5/step)+1);
         if(nxt.some(x=>x.sp.d>=0.75&&x.sp.y<0.15))
           ev.push({t:r.t,type:"スペシャル使用",conf:"中",basis:`${segLabel}黄色満タンからの排出（v2推定）`});
       }
@@ -223,10 +223,10 @@ function analyzeSegment(rows,seg,segIndex){
     }else if(whiteStart!==null&&w<0.08&&!mapflag){
       const whiteDur=r.t-whiteStart;
       const bCandidate=whiteDur<5&&allyDeathTimes.some(dt=>dt>=whiteStart&&dt<=whiteStart+5);
-      const nxt=segRows.slice(i,i+6);
+      const nxt=segRows.slice(i,i+Math.round(2.5/step)+1);
       let discharged=nxt.some(x=>x.sp.d>=0.75&&x.sp.y<0.15);
       if(!discharged&&!bCandidate){
-        const win=segRows.slice(i,i+21);
+        const win=segRows.slice(i,i+Math.round(10/step)+1);
         if(win.length&&Math.max(...win.slice(0,3).map(x=>x.sp.y))>=0.28
            &&Math.min(...win.map(x=>x.sp.y))<=0.12)discharged=true;
       }
@@ -246,7 +246,7 @@ function analyzeSegment(rows,seg,segIndex){
 $("analyzeBtn").addEventListener("click",async()=>{
   if(!video.src){$("status").textContent="先に動画を読み込んでください。サンプルでも操作を確認できます。";return}
   if(!isFinite(video.duration)||video.duration<=0){$("status").textContent="動画の長さを取得できませんでした。再生できるか確認してください。";return}
-  const step=Math.min(parseFloat($("interval").value),0.5),dur=video.duration;
+  const step=parseFloat($("interval").value),dur=video.duration;
   const canvas=document.createElement("canvas");canvas.width=1280;canvas.height=720;
   const ctx=canvas.getContext("2d",{willReadFrequently:true});
   const rows=[];$("progress").hidden=false;$("analyzeBtn").disabled=true;
@@ -258,14 +258,14 @@ $("analyzeBtn").addEventListener("click",async()=>{
       $("progress").value=t/dur;$("status").textContent=`解析中… ${fmt(t)} / ${fmt(dur)}`;
     }
   }finally{$("progress").hidden=true;$("analyzeBtn").disabled=false}
-  const segs=detectSegments(rows);
+  const segs=detectSegments(rows,step);
   events=[];samples=[];
   if(!segs.length){
     $("status").textContent="試合区間を検出できませんでした。HUDが映っている通常プレイ映像か確認してください。";
     renderAll();return;
   }
   segs.forEach((seg,i)=>{
-    const res=analyzeSegment(rows,seg,i);
+    const res=analyzeSegment(rows,seg,i,step);
     events.push(...res.events);samples.push(...res.samples);
   });
   events.sort((a,b)=>a.t-b.t);
